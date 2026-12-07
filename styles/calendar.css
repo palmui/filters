@@ -1,0 +1,48 @@
+.palm-ui-filter-calendar {
+  --sdp-text: var(--palm-color-text-primary);
+  --sdp-muted: var(--palm-color-text-muted);
+  --sdp-surface: var(--palm-field-appearance-background, var(--palm-dropdown-menu-background));
+  --sdp-surface-raised: var(--palm-color-bg-surface-raised);
+  --sdp-surface-hover: var(--palm-dropdown-menu-hover);
+  --sdp-control-bg: var(--palm-color-bg-surface);
+  --sdp-control-hover: var(--palm-color-bg-surface-raised);
+  --sdp-border: var(--palm-color-border-subtle);
+  --sdp-border-hover: var(--palm-color-border-field-filled-hover);
+  --sdp-line-soft: var(--palm-color-border-subtle);
+  --sdp-focus: var(--palm-color-border-field-focus);
+  --sdp-negative: var(--palm-field-invalid);
+  --sdp-selected-bg: var(--palm-button-primary-background);
+  --sdp-selected-text: var(--palm-button-primary-foreground);
+  --sdp-range-bg: var(--palm-color-tone-accent-soft);
+  --sdp-radius: var(--palm-radius-control);
+  --sdp-radius-sm: min(var(--palm-radius-control), var(--palm-space-2));
+  --sdp-radius-card: var(--palm-dropdown-menu-radius);
+  --sdp-control-height: var(--palm-control-height);
+  --sdp-option-font-size: var(--palm-font-size-sm);
+  --sdp-font: var(--palm-font-family-sans);
+  --sdp-z-index: var(--palm-layer-dropdown);
+  --sdp-shadow: none;
+  display: grid;
+  gap: var(--palm-space-2);
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+[data-palm-theme="graphite"] .palm-ui-filter-calendar {
+  --sdp-surface-raised: color-mix(in srgb, var(--sdp-surface) 86%, var(--sdp-text));
+}
+
+.palm-ui-filter-calendar .sdp-datepicker__value { font-size: var(--palm-font-size-base); }
+.palm-ui-filter-calendar:is(.palm-ui-field-appearance--transparent, .palm-ui-field-appearance--transparent-strong) {
+  --sdp-surface: var(--palm-dropdown-menu-background);
+}
+
+.palm-ui-filter-calendar__inline, .palm-ui-filter-calendar .palm-ui-date-picker__inline { container-type:inline-size; }
+.palm-ui-filter-calendar .palm-ui-date-picker__range-layout { display:grid; min-inline-size:0; }
+.palm-ui-filter-calendar .palm-ui-date-picker__range-layout > * { min-inline-size:0; }
+@media (hover: hover) {
+ [data-palm-theme="graphite"] .palm-ui-filter-calendar :is(.sdp-calendar__nav,.sdp-calendar__caption,.sdp-calendar__action,.sdp-calendar__day:not(.is-selected,.is-range-start,.is-range-end)):hover:not(:disabled,[aria-disabled="true"],[aria-pressed="true"]) { background:var(--sdp-surface-raised); }
+}
+@media (forced-colors: active) {
+ .palm-ui-filter-calendar .sdp-calendar__day.is-selected { outline:1px solid Highlight; outline-offset:-1px; }
+ .palm-ui-filter-calendar .sdp-calendar__cell::before { background:Highlight; opacity:.35; forced-color-adjust:none; }
+}

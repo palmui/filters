@@ -21,4 +21,4 @@ jobs:
           cd "$RUNNER_TEMP/consumer"
           npm init -y >/dev/null
           npm install --ignore-scripts "$RUNNER_TEMP/palmui-filters-0.1.0.tgz"
-          node --input-type=module -e "import { emptyFilter, compileFilter } from '@palmui/filters'; import { accessSync } from 'node:fs'; import assert from 'node:assert/strict'; assert.equal(compileFilter(emptyFilter(),[],()=>null)({}),true); accessSync(new URL(import.meta.resolve('@palmui/filters/styles.css')));"
+          node --input-type=module -e "import { emptyFilter, compileFilter } from '@palmui/filters'; import { accessSync } from 'node:fs'; import assert from 'node:assert/strict'; assert.equal(compileFilter(emptyFilter(),[],()=>null)({}),true); assert.equal(typeof emptyFilter,'function'); accessSync(new URL(import.meta.resolve('@palmui/filters/styles.css'))); accessSync(new URL(import.meta.resolve('@palmui/filters/calendar')));"

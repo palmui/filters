@@ -13,7 +13,8 @@
     "src",
     "styles",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -24,7 +25,13 @@
       "default": "./dist/index.js"
     },
     "./styles.css": "./styles/index.css",
-    "./data-filters.css": "./styles/data-filters.css"
+    "./data-filters.css": "./styles/data-filters.css",
+    "./calendar": {
+      "types": "./dist/calendar.d.ts",
+      "import": "./dist/calendar.js",
+      "default": "./dist/calendar.js"
+    },
+    "./calendar.css": "./styles/calendar.css"
   },
   "sideEffects": [
     "**/*.css"
@@ -38,6 +45,15 @@
     "prepack": "npm run build"
   },
   "devDependencies": {
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "@shelamkoff/date-picker": "file:vendor/date-picker-6de3c1e-range.tgz"
+  },
+  "peerDependencies": {
+    "@shelamkoff/date-picker": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@shelamkoff/date-picker": {
+      "optional": true
+    }
   }
 }

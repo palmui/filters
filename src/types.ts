@@ -24,3 +24,13 @@ export interface FilterOptionsPage<T> { data: T[] | null; next?: FilterOptionsLo
 export type FilterOptionsLoader<T> = (context?: FilterLoadContext) => Promise<FilterOptionsPage<T>>
 export type FilterOptionsSearch<T> = (query: string, context?: FilterLoadContext) => Promise<FilterOptionsPage<T>>
 export interface FilterLimits { maxDepth?: number | undefined; maxNodes?: number | undefined; maxTextLength?: number | undefined }
+
+export interface DataFiltersLabels {
+  filters: string; active: string; add: string; addGroup: string; chooseField: string; searchFields: string; noFields: string;
+  clear: string; cancel: string; apply: string; done: string; back: string; close: string; field: string; operator: string;
+  value: string; lower: string; upper: string; and: string; or: string; group: string; edit: string; remove: string;
+  empty: string; invalid: string; yes: string; no: string; loading: string; views: string; all: string; results: (count: number) => string;
+  invalidRange?: string | undefined;
+  searchOptions: string; noOptions: string; noMatches: string; selectAll: string; clearSelection: string;
+  advanced: string; anySelected: string; allSelected: string; pendingChanges: string;
+}
