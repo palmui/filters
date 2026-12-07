@@ -38,8 +38,8 @@ export interface NativeDataFiltersOptions {
   views?: readonly FilterView[] | undefined;
   labels?: Partial<DataFiltersLabels> | undefined;
   operatorLabels?: Partial<Record<FilterOperator,string>> | undefined;
-  /** Return fresh detached icon content from this document. */
-  renderFieldIcon?: ((field:FilterField,document:Document)=>Node|null|undefined) | undefined;
+  /** Return fresh detached decorative icon content from this document, at the requested CSS-pixel size. */
+  renderFieldIcon?: ((field:FilterField,document:Document,size:number)=>Node|null|undefined) | undefined;
   /** Custom editor owns only its supplied host, and must release external resources on abort/cleanup. */
   renderValue?: ((host:HTMLElement,context:NativeFilterValueContext)=>void|Cleanup) | undefined;
   onChange?: ((value:FilterExpression)=>void) | undefined;
@@ -76,11 +76,34 @@ interface Surface {
 }
 const mounted=new WeakSet<HTMLElement>();
 let sequence=0;
+// Outline paths from Tabler Icons v3.51.0 (MIT); see THIRD_PARTY_NOTICES.md.
 const icons={
-  plus:'M12 5v14M5 12h14',x:'M18 6L6 18M6 6l12 12',check:'M5 12l5 5 10-10',
-  down:'M6 9l6 6 6-6',left:'M15 6l-6 6 6 6',right:'M9 6l6 6-6 6',
-  filter:'M4 5h16v2l-6 7v5l-4 2v-7L4 7z',
-  spinner:'M12 3a9 9 0 1 1-9 9',
+  "plus": [
+    "M12 5l0 14",
+    "M5 12l14 0"
+  ],
+  "x": [
+    "M18 6l-12 12",
+    "M6 6l12 12"
+  ],
+  "check": [
+    "M5 12l5 5l10 -10"
+  ],
+  "down": [
+    "M6 9l6 6l6 -6"
+  ],
+  "left": [
+    "M15 6l-6 6l6 6"
+  ],
+  "right": [
+    "M9 6l6 6l-6 6"
+  ],
+  "filter": [
+    "M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227"
+  ],
+  "spinner": [
+    "M12 3a9 9 0 1 0 9 9"
+  ]
 } as const;
 type Glyph=keyof typeof icons;
 const prefix='palm-ui-data-filters__';
@@ -121,10 +144,13 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
   function glyph(name:Glyph,pixels=16){
     const node=doc.createElementNS('http://www.w3.org/2000/svg','svg');
     node.setAttribute('viewBox','0 0 24 24');node.setAttribute('width',String(pixels));node.setAttribute('height',String(pixels));node.setAttribute('fill','none');node.setAttribute('stroke','currentColor');node.setAttribute('stroke-width','2');node.setAttribute('stroke-linecap','round');node.setAttribute('stroke-linejoin','round');node.setAttribute('aria-hidden','true');node.setAttribute('focusable','false');
-    const path=doc.createElementNS(node.namespaceURI,'path');path.setAttribute('d',icons[name]);node.append(path);return node;
+    for(const d of icons[name]){
+      const path=doc.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',d);node.append(path);
+    }
+    return node;
   }
-  function fieldIcon(field:FilterField|undefined){
-    const icon=field&&options.renderFieldIcon?.(field,doc);
+  function fieldIcon(field:FilterField|undefined,pixels=16){
+    const icon=field&&options.renderFieldIcon?.(field,doc,pixels);
     if(icon&&icon.ownerDocument===doc&&!icon.isConnected&&[1,3,11].includes(icon.nodeType))return icon;
     return undefined;
   }
@@ -182,7 +208,7 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
       if(node.kind==='rule'){
         const parts=presentation.ruleParts(node);
         if(!facets()){
-          const icon=fieldIcon(fields.get(node.field));if(icon)edit.append(icon);
+          const icon=fieldIcon(fields.get(node.field),15);if(icon)edit.append(icon);
           edit.append(el('span',prefix+'muted',parts.field),doc.createTextNode(parts.operator?' '+parts.operator+' ':' '),el('span',prefix+'chip-value',parts.values.join(node.operator==='between'?' – ':', ')));
         }else if(node.operator!=='between'&&parts.values.length>1)edit.append(doc.createTextNode([parts.field,parts.operator,parts.values[0]].filter(Boolean).join(' ')+' '),el('span',prefix+'badge','+'+(parts.values.length-1)));
         else edit.textContent=description;

@@ -98,3 +98,27 @@ test('custom value editor owns an abortable lifecycle and ignores delayed writes
  expect(await page.evaluate(()=>window.api.releases)).toBe(2);
  expect(await page.evaluate(()=>window.api.contexts.every(ctx=>ctx.signal.aborted))).toBe(true);
 });
+
+test('native filter icons match shared outlines and use context-specific field sizes',async({page})=>{
+  await page.evaluate(()=>{
+    window.api.iconSizes=[]
+    window.api.binding.update({renderFieldIcon(field,doc,size){
+      window.api.iconSizes.push([field.id,size])
+      const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg')
+      svg.setAttribute('width',String(size));svg.setAttribute('height',String(size));svg.setAttribute('aria-hidden','true')
+      const path=doc.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','M3 3h10v10H3z');svg.append(path);return svg
+    }})
+  })
+  const chip=page.locator('.palm-ui-data-filters__chip-edit').first()
+  await expect(chip.locator('svg')).toHaveAttribute('width','15')
+  const remove=page.locator('.palm-ui-data-filters__remove svg').first()
+  expect(await remove.locator('path').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('d')))).toEqual(["M18 6l-12 12","M6 6l12 12"])
+  await page.getByRole('button',{name:'Add',exact:true}).click()
+  const status=popup(page).getByRole('button',{name:'Status',exact:true})
+  await expect(status.locator('svg').first()).toHaveAttribute('width','16')
+  expect(await page.evaluate(()=>window.api.iconSizes.some(([,size])=>size===15)&&window.api.iconSizes.some(([,size])=>size===16))).toBe(true)
+  await page.evaluate(()=>{window.api.binding.close();window.api.binding.update({variant:'fields'})})
+  const trigger=page.getByRole('button',{name:'Filters',exact:true})
+  expect(await trigger.locator('svg path').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('d')))).toEqual(["M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227"])
+  await expect(chip.locator('svg')).toHaveCount(0)
+})
