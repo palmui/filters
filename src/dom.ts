@@ -151,7 +151,7 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
   const activeElement=()=> (root.getRootNode() as Document|ShadowRoot).activeElement;
   function recoverFocus(){
     const candidate=opener?.isConnected&&!opener.matches(':disabled')?opener:[...root.querySelectorAll<HTMLButtonElement>('[data-filter-anchor]')].find(node=>node.dataset.filterAnchor===openerKey&&!node.disabled)??trigger;
-    if(candidate?.isConnected&&!candidate.disabled)candidate.focus({preventScroll:true});
+    if(candidate?.isConnected&&!candidate.matches(':disabled'))candidate.focus({preventScroll:true});
   }
   function anchorButton(node:HTMLButtonElement,key:string){node.dataset.filterAnchor=key;return node;}
   function openAt(node:HTMLElement,mode:FilterEditorMode,chipId?:string){
@@ -249,7 +249,7 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
     previous.scope.dispose();
   }
   function makeSurface(mobile:boolean):Surface{
-    const panel=el(mobile?'dialog':'section',mobile?'palm-ui-dialog palm-ui-data-filters__sheet':prefix+'popup');
+    const panel:HTMLElement=el(mobile?'dialog':'section',mobile?'palm-ui-dialog palm-ui-data-filters__sheet':prefix+'popup');
     panel.id=id+'-panel';panel.setAttribute('aria-labelledby',id+'-title');
     if(!mobile){panel.setAttribute('popover','manual');panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','false');panel.hidden=true;panel.style.visibility='hidden';}
     const content=el('div',mobile?'palm-ui-dialog__panel':prefix+'surface');content.tabIndex=-1;
@@ -453,7 +453,7 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
         record.stepScope.add(binding.destroy);
       }else if(field.type==='text'){
         const input=el('input','palm-ui-input'+(size()==='md'?'':' palm-ui-field-size--'+size()));input.type='text';input.autocomplete='off';input.placeholder=labels.value;input.setAttribute('aria-label',labels.value);input.setAttribute('form',id+'-detached');input.value=typeof rule.value==='string'?rule.value:'';
-        input.oninput=event=>{if(!(event as InputEvent).isComposing)updateRuleValue(revision,input.value);};input.oncompositionend=()=>updateRuleValue(revision,input.value);values.append(input);
+        input.oninput=event=>{if(!(event as InputEvent).isComposing)updateRuleValue(revision,input.value);};input.addEventListener('compositionend',()=>updateRuleValue(revision,input.value));values.append(input);
       }else if(field.type==='date'){
         const calendar=el('div',prefix+'calendar');values.append(calendar);
         const range=rule.operator==='between';
