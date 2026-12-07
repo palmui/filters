@@ -1,0 +1,24 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts
+      - run: npm test
+      - run: |
+          npm pack --pack-destination "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/consumer"
+          cd "$RUNNER_TEMP/consumer"
+          npm init -y >/dev/null
+          npm install --ignore-scripts "$RUNNER_TEMP/palmui-filters-0.1.0.tgz"
+          node --input-type=module -e "import { emptyFilter, compileFilter } from '@palmui/filters'; import { accessSync } from 'node:fs'; import assert from 'node:assert/strict'; assert.equal(compileFilter(emptyFilter(),[],()=>null)({}),true); accessSync(new URL(import.meta.resolve('@palmui/filters/styles.css')));"

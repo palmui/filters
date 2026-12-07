@@ -1,0 +1,1 @@
+Keep filter expression types, parsing, editing and compilation framework-independent. Fail closed on malformed data. Preserve strict scalar comparison, Gregorian date semantics, structural sharing and configurable input budgets. Do not copy renderer-specific code into the model. Do not modify the private source workspace.
