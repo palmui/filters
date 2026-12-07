@@ -64,3 +64,37 @@ test('facet mode and mobile sheet support selection and cancellation; teardown p
  await page.evaluate(()=>{window.api.binding.destroy();window.api.binding.destroy();});
  await expect(page.locator('#keep')).toHaveText('Keep');await expect(page.locator('.palm-ui-data-filters')).toHaveCount(0);
 });
+
+test('currency editor shares localized symbols and never joins an enclosing form',async({page})=>{
+ await page.evaluate(()=>{
+   const host=document.getElementById('host'),form=document.createElement('form');host.before(form);form.append(host);form.id='outer';
+   const required=document.createElement('input');required.name='unrelated';required.required=true;form.append(required);
+ });
+ await choose(page,'Budget');
+ const input=popup(page).getByRole('spinbutton',{name:'Value'});
+ await expect(popup(page).locator('.palm-ui-currency-input__symbol')).toHaveText('$');
+ expect(await input.evaluate(node=>node.form)).toBe(null);
+ expect(await popup(page).locator('.palm-ui-currency-input input[type=hidden]').evaluate(node=>node.form)).toBe(null);
+ await input.fill('42.50');await input.press('Enter');
+ expect((await model(page)).rules[1].value).toBe(42.5);
+ expect(await page.evaluate(()=>new FormData(document.getElementById('outer')).has('unrelated'))).toBe(true);
+});
+test('custom value editor owns an abortable lifecycle and ignores delayed writes after replacement',async({page})=>{
+ await page.evaluate(()=>{
+   window.api.contexts=[];window.api.releases=0;
+   window.api.binding.update({renderValue(host,ctx){
+     window.api.contexts.push(ctx);
+     const node=document.createElement('input');node.setAttribute('aria-label','Custom');node.oninput=()=>ctx.setValue(node.value);host.append(node);
+     return ()=>window.api.releases++;
+   }});
+ });
+ await choose(page,'Title');await popup(page).getByRole('textbox',{name:'Custom'}).fill('first');
+ await popup(page).getByRole('button',{name:/Operator:/}).click();await page.getByRole('menuitemradio',{name:'Equals',exact:true}).click();
+ expect(await page.evaluate(()=>window.api.contexts[0].signal.aborted)).toBe(true);
+ await page.evaluate(()=>window.api.contexts[0].setValue('stale'));
+ await popup(page).getByRole('textbox',{name:'Custom'}).fill('fresh');
+ await popup(page).getByRole('button',{name:'Done',exact:true}).click();
+ expect((await model(page)).rules[1].value).toBe('fresh');
+ expect(await page.evaluate(()=>window.api.releases)).toBe(2);
+ expect(await page.evaluate(()=>window.api.contexts.every(ctx=>ctx.signal.aborted))).toBe(true);
+});

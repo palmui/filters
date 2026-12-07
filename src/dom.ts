@@ -2,7 +2,7 @@ import { createCleanupScope, createStore, type CleanupScope, type Cleanup, type 
 import { mountDialog, type DialogBinding } from '@palmui/modal';
 import { mountDropdownMenu, observeAnchoredPosition, showNativePopover, hideNativePopover, type Positioner } from '@palmui/popover';
 import { mountSelect } from '@palmui/select';
-import { createNumberController, mountNumberInput, mountCurrencyInput } from '@palmui/forms';
+import { createNumberController, mountNumberInput, mountCurrencyInput, createCurrencyFormat } from '@palmui/forms';
 import { mountFilterCalendar, type FilterCalendarSelection } from './calendar.js';
 import { emptyFilter, filterOperators, parseFilter, serializeFilter } from './model.js';
 import { createFilterPresentation, filterLocale, filterOperatorHasValue, filterRuleCount } from './presentation.js';
@@ -147,6 +147,7 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
   const media=view.matchMedia('(max-width: 600px)');
   let surface:Surface|undefined,opener:HTMLElement|undefined,openerKey:string|undefined,trigger:HTMLButtonElement|undefined;
   let lastToolbarModel:FilterExpression|undefined,toolbarDirty=true;
+  let previousStatus:string|undefined,previousLoading:boolean|undefined;
   const partials:{revision:number;values:(string|number|null)[]}={revision:-1,values:[]};
   const activeElement=()=> (root.getRootNode() as Document|ShadowRoot).activeElement;
   function recoverFocus(){
@@ -228,10 +229,13 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
       if(state.open&&(!opener?.isConnected))opener=[...root.querySelectorAll<HTMLElement>('[data-filter-anchor]')].find(node=>node.dataset.filterAnchor===openerKey)??trigger;
       if(focusKey&&!state.open){const next=[...root.querySelectorAll<HTMLButtonElement>('[data-filter-anchor]')].find(node=>node.dataset.filterAnchor===focusKey);if(next&&!next.disabled)next.focus({preventScroll:true});}
     }
-    count.hidden=options.resultCount==null&&!options.loading;
-    count.replaceChildren();
-    if(options.loading){const mark=glyph('spinner',16);mark.classList.add(prefix+'native-spinner');count.append(mark,doc.createTextNode(labels.loading));}
-    else if(options.resultCount!=null)count.textContent=labels.results(options.resultCount);
+    const loading=!!options.loading,status=loading?labels.loading:options.resultCount!=null?labels.results(options.resultCount):'';
+    count.hidden=options.resultCount==null&&!loading;
+    if(status!==previousStatus||loading!==previousLoading){
+      previousStatus=status;previousLoading=loading;count.replaceChildren();
+      if(loading){const mark=glyph('spinner',16);mark.classList.add(prefix+'native-spinner');count.append(mark);}
+      count.append(doc.createTextNode(status));
+    }
     for(const node of root.querySelectorAll<HTMLButtonElement>('[data-filter-anchor]')){
       if(!node.matches('.'+prefix+'chip-edit,.'+prefix+'trigger,.'+prefix+'add,.'+prefix+'views'))continue;
       const expanded=state.open&&node===opener;
@@ -407,20 +411,35 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
       updateRuleValue(revision,range?typeof lower==='number'&&typeof upper==='number'?[lower,upper]:null:value);
     };
     const inputs:HTMLInputElement[]=[];
+    const descriptions=new Map<HTMLInputElement,string>();
     const rangeError=el('p',prefix+'range-error',labels.invalidRange??labels.invalid);rangeError.id=id+'-range-error';rangeError.setAttribute('role','status');rangeError.hidden=true;
-    const refresh=()=>{
-      if(surface!==record||state.revision!==revision)return;
+    function describeRange(){
       const [a,b]=partials.values,bad=range&&typeof a==='number'&&typeof b==='number'&&a>b;
       rangeError.hidden=!bad;
-      for(const input of inputs){if(bad){input.setAttribute('aria-invalid','true');input.setAttribute('aria-describedby',rangeError.id);}else{input.removeAttribute('aria-invalid');input.removeAttribute('aria-describedby');}}
-      refreshValidation(record);
+      for(const input of inputs){
+        if(bad)input.setAttribute('aria-invalid','true');else input.removeAttribute('aria-invalid');
+        const description=[descriptions.get(input),bad?rangeError.id:undefined].filter(Boolean).join(' ');
+        if(description)input.setAttribute('aria-describedby',description);else input.removeAttribute('aria-describedby');
+      }
+    }
+    const refresh=()=>{
+      if(surface!==record||state.revision!==revision)return;
+      describeRange();refreshValidation(record);
     };
     for(let i=0;i<(range?2:1);i++){
       const label=range?(i?labels.upper:labels.lower):labels.value,group=el('div',prefix+'numeric');
       if(range)group.append(el('span','',label));
       const input=el('input','palm-ui-input'+(size()==='md'?'':' palm-ui-field-size--'+size()));input.type='text';input.inputMode='decimal';input.placeholder='0';input.setAttribute('aria-label',label);input.setAttribute('form',id+'-detached');inputs.push(input);group.append(input);container.append(group);
       if(field.type==='currency'){
-        const hidden=el('input');hidden.type='hidden';group.append(hidden);
+        const format=createCurrencyFormat({currency:field.currency,locale});
+        const wrapper=el('div','palm-ui-currency-input palm-ui-field-appearance--filled'+(size()==='md'?'':' palm-ui-field-size--'+size()));
+        const control=el('div','palm-ui-input-group palm-ui-currency-input__control');control.dataset.currencyPosition=format.position;control.dataset.steppers='none';
+        const symbol=el('span','palm-ui-currency-input__symbol',format.symbol);symbol.setAttribute('aria-hidden','true');
+        input.className='palm-ui-input palm-ui-currency-input__text';input.dir='ltr';input.maxLength=128;input.spellcheck=false;input.autocapitalize='off';input.inputMode=format.precision?'decimal':'numeric';
+        const currencyDescription=el('span','palm-ui-currency-input__sr-only',format.currency);currencyDescription.id=id+'-currency-'+i;descriptions.set(input,currencyDescription.id);
+        const hidden=el('input');hidden.type='hidden';hidden.setAttribute('form',id+'-detached');
+        control.append(symbol,input);wrapper.append(control,currencyDescription,hidden);group.append(wrapper);
+        symbol.onclick=()=>input.focus({preventScroll:true});
         const binding=mountCurrencyInput({input,hidden,currency:field.currency,locale,value:numberValue(partials.values[i]),onChange:value=>setPart(i,value)});
         record.stepScope.add(binding.destroy);validity.push(()=>binding.getSnapshot().valid);
         record.stepScope.add(binding.subscribe(refresh));
@@ -433,7 +452,7 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
     }
     if(range)container.append(rangeError);
     record.numericValid=()=>validity.every(check=>check());
-    record.validate=()=>{const [a,b]=partials.values,bad=range&&typeof a==='number'&&typeof b==='number'&&a>b;rangeError.hidden=!bad;for(const input of inputs){if(bad){input.setAttribute('aria-invalid','true');input.setAttribute('aria-describedby',rangeError.id);}else{input.removeAttribute('aria-invalid');input.removeAttribute('aria-describedby');}}};
+    record.validate=describeRange;
     record.validate();
   }
   function renderRule(record:Surface,field:FilterField,rule:FilterRule,revision:number){

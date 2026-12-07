@@ -68,9 +68,12 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
       - run: |
+          cp vendor/date-picker-6de3c1e-range.tgz "$RUNNER_TEMP/shelamkoff-date-picker-0.1.0.tgz"
           npm pack --pack-destination "$RUNNER_TEMP"
           mkdir "$RUNNER_TEMP/consumer"
           cd "$RUNNER_TEMP/consumer"
           npm init -y >/dev/null
           npm install --ignore-scripts "$RUNNER_TEMP/palmui-filters-0.1.0.tgz"
           node --input-type=module -e "import { emptyFilter, compileFilter } from '@palmui/filters'; import { accessSync } from 'node:fs'; import assert from 'node:assert/strict'; assert.equal(compileFilter(emptyFilter(),[],()=>null)({}),true); assert.equal(typeof emptyFilter,'function'); accessSync(new URL(import.meta.resolve('@palmui/filters/styles.css'))); accessSync(new URL(import.meta.resolve('@palmui/filters/calendar'))); accessSync(new URL(import.meta.resolve('@palmui/filters/dom')));"
+          npm install --ignore-scripts "$RUNNER_TEMP/palmui-filters-0.1.0.tgz" "$RUNNER_TEMP/palmui-core-0.1.0.tgz" "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz" "$RUNNER_TEMP/palmui-styles-0.1.0.tgz" "$RUNNER_TEMP/palmui-modal-0.1.0.tgz" "$RUNNER_TEMP/palmui-popover-0.1.0.tgz" "$RUNNER_TEMP/palmui-select-0.1.0.tgz" "$RUNNER_TEMP/palmui-forms-0.1.0.tgz" "$RUNNER_TEMP/shelamkoff-date-picker-0.1.0.tgz"
+          node --input-type=module -e "import { mountDataFilters } from '@palmui/filters/dom'; import assert from 'node:assert/strict'; assert.equal(typeof mountDataFilters,'function');"
