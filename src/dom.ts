@@ -8,7 +8,7 @@ import { emptyFilter, filterOperators, parseFilter, serializeFilter } from './mo
 import { createFilterPresentation, filterLocale, filterOperatorHasValue, filterRuleCount } from './presentation.js';
 import { defaultFilterLabels, defaultFilterOperatorLabels } from './labels.js';
 import { createFilterEditorState, reduceFilterEditor, filterEditorValid, filterEditorChanged, filterEditorInstantChoice, equalFilterExpressions, type FilterEditorAction, type FilterEditorConfig, type FilterEditorState, type FilterEditorMode } from './editor.js';
-import type { DataFiltersLabels, FilterField, FilterExpression, FilterNode, FilterOperator, FilterValue, FilterView, FilterRule, FilterOption } from './types.js';
+import type { DataFiltersLabels, FilterField, FilterExpression, FilterOperator, FilterValue, FilterView, FilterRule, FilterOption } from './types.js';
 
 export interface NativeFilterValueContext {
   readonly field: FilterField;
@@ -63,16 +63,16 @@ interface Surface {
   scope:CleanupScope;
   stepScope:CleanupScope;
   mobile:boolean;
-  dialog?:DialogBinding;
-  position?:Positioner;
-  anchor?:HTMLElement;
-  rendered?:FilterEditorState;
-  validate?:()=>void;
-  updateQuery?:()=>void;
-  commit?:HTMLButtonElement;
-  apply?:HTMLButtonElement;
-  invalid?:HTMLElement;
-  numericValid?:()=>boolean;
+  dialog?:DialogBinding|undefined;
+  position?:Positioner|undefined;
+  anchor?:HTMLElement|undefined;
+  rendered?:FilterEditorState|undefined;
+  validate?:(()=>void)|undefined;
+  updateQuery?:(()=>void)|undefined;
+  commit?:HTMLButtonElement|undefined;
+  apply?:HTMLButtonElement|undefined;
+  invalid?:HTMLElement|undefined;
+  numericValid?:(()=>boolean)|undefined;
 }
 const mounted=new WeakSet<HTMLElement>();
 let sequence=0;
@@ -96,8 +96,9 @@ function indexFields(fields:readonly FilterField[]){
   return map;
 }
 function numberValue(value:unknown):number|null{return typeof value==='number'&&Number.isFinite(value)?value:null;}
-function choiceValue(value:FilterValue):string|number|readonly (string|number)[]|null{
-  if(typeof value==='string'||typeof value==='number'||Array.isArray(value))return value as string|number|readonly (string|number)[];
+function choiceValue(value:FilterValue):string|number|(string|number)[]|null{
+  if(typeof value==='string'||typeof value==='number')return value;
+  if(Array.isArray(value))return [...value];
   return null;
 }
 function sameValue(a:FilterValue,b:FilterValue){return a===b||Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((item,i)=>Object.is(item,b[i]));}
@@ -114,7 +115,6 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
   let locale=filterLocale(options.locale),presentation=createFilterPresentation({fields,locale,labels,operatorLabels:operators});
   const config=():FilterEditorConfig=>({fields,variant:options.variant,applyMode:options.applyMode,allowOr:options.allowOr,allowGroups:options.allowGroups,disabled:options.disabled,customValue:!!options.renderValue});
   const el=<K extends keyof HTMLElementTagNameMap>(tag:K,cls='',value?:string)=>{const node=doc.createElement(tag);node.className=cls;if(value!==undefined)node.textContent=value;return node;};
-  const text=(node:HTMLElement,value:string)=>{if(node.textContent!==value)node.textContent=value;};
   const size=()=>options.size??'sm',facets=()=>options.variant==='fields';
   const allowedFields=()=>[...fields.values()].filter(field=>filterOperators(field).length>0);
   const tone=()=>options.tone&&/^[a-z][a-z0-9-]*$/.test(options.tone)?options.tone:'accent';
@@ -360,7 +360,7 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
     if(disposed||state.revision!==revision||!state.editing||sameValue(state.editing.value,value)&&!immediateChoice)return;
     dispatch({type:'value',revision,value,immediateChoice},true);
   }
-  function localChoices(record:Surface,field:Extract<FilterField,{type:'boolean'|'select'|'multi-select'}>,rule:FilterRule,revision:number,container:HTMLElement){
+  function localChoices(record:Surface,field:Extract<FilterField,{type:'boolean'|'select'|'multi-select'}>,revision:number,container:HTMLElement){
     const multiple=field.type==='multi-select';
     const choices:readonly FilterOption[]=field.type==='boolean'?[{label:labels.yes,value:'true'},{label:labels.no,value:'false'}]:field.options;
     const list=el('fieldset',prefix+'options');list.toggleAttribute('data-multiple',multiple);
@@ -387,7 +387,7 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
           const value=multiple?(input.checked?[...new Set([...values,option.value])]:values.filter(item=>item!==option.value)):field.type==='boolean'?option.value==='true':option.value;
           updateRuleValue(revision,value,true);if(surface===record&&state.revision===revision)sync();
         };
-        input.onclick=()=>{if(!multiple&&selected(option)&&filterEditorInstantChoice(state,config()))updateRuleValue(revision,rule.value===state.editing?.value?rule.value:state.editing?.value??null,true);};
+        input.onclick=()=>{if(!multiple&&selected(option)&&filterEditorInstantChoice(state,config()))updateRuleValue(revision,state.editing?.value??null,true);};
         list.append(row);
       }
       list.hidden=!shown.length;empty.hidden=!!shown.length;empty.textContent=choices.length?labels.noMatches:labels.noOptions;sync();
@@ -401,6 +401,7 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
     if(partials.revision!==revision){partials.revision=revision;partials.values=Array.isArray(rule.value)?[...rule.value]:[rule.value as number|null];}
     const validity:(()=>boolean)[]=[];
     const setPart=(index:number,value:number|null)=>{
+      if(disposed||state.revision!==revision)return;
       partials.values[index]=value;
       const [lower,upper]=partials.values;
       updateRuleValue(revision,range?typeof lower==='number'&&typeof upper==='number'?[lower,upper]:null:value);
@@ -445,7 +446,7 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
         const cleanup=options.renderValue(values,{field,operator:rule.operator,document:doc,signal:controller.signal,getValue:()=>state.revision===revision?state.editing?.value??null:null,setValue:value=>{if(!controller.signal.aborted)updateRuleValue(revision,value);}});
         if(cleanup)record.stepScope.add(cleanup);
       }else if(field.type==='boolean'||(field.type==='select'||field.type==='multi-select')&&!field.loadOptions&&!field.searchOptions){
-        localChoices(record,field,rule,revision,values);
+        localChoices(record,field,revision,values);
       }else if(field.type==='select'||field.type==='multi-select'){
         const host=el('div');values.append(host);
         const binding=mountSelect(host,{label:labels.value,placeholder:labels.value,options:field.options,selectedOptions:field.options,load:field.loadOptions,searchAsync:field.searchOptions,searchable:field.searchable??true,multiple:field.type==='multi-select',clearable:false,toggleSelect:false,size:size(),modelValue:choiceValue(rule.value),labels:{search:labels.searchOptions,empty:labels.noMatches,loading:labels.loading,selectAll:labels.selectAll,clear:labels.clearSelection},onChange:value=>updateRuleValue(revision,value)});
@@ -460,6 +461,7 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
         const part=(i:number)=>typeof partials.values[i]==='string'?partials.values[i] as string:null;
         const initial:FilterCalendarSelection=range?[part(0),part(1)]:part(0);
         const binding=mountFilterCalendar(calendar,{mode:range?'range':'single',value:initial,locale,size:size(),onChange:value=>{
+          if(disposed||state.revision!==revision)return;
           if(range){const [a,b]=typeof value==='string'||value===null?[null,null]:value;partials.values=[a,b];updateRuleValue(revision,a&&b?[a,b]:null);}
           else updateRuleValue(revision,typeof value==='string'?value:null);
         }});
@@ -536,11 +538,12 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
         const mobile=options.responsive!==false&&media.matches;
         let fresh=false;
         if(!surface||surface.mobile!==mobile){releaseSurface();surface=makeSurface(mobile);fresh=true;}
-        const record=surface,previous=record.rendered;
+        const record=surface,previous=record.rendered,renderedState=state;
         const structural=!previous||previous.revision!==state.revision||previous.mode!==state.mode||previous.step!==state.step||state.step==='group'&&previous.draft!==state.draft;
         if(structural)renderStep(record);
         else{if(previous.query!==state.query)record.updateQuery?.();record.validate?.();refreshValidation(record);}
-        record.rendered=state;
+        record.rendered=renderedState;
+        if(disposed)break;
         if(fresh){
           if(mobile){
             record.dialog=mountDialog(record.root as HTMLDialogElement,{panel:record.content,returnFocus:false,initialFocus:()=>record.heading,onEvent:event=>{
@@ -573,8 +576,8 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
     if(proposed!==undefined){state=Object.freeze({...state,applied:proposed,draft:equalFilterExpressions(result.state.draft,proposed)?proposed:result.state.draft});}
     render();
     if(disposed)return;
-    store.setSnapshot(state);
     try{
+      store.setSnapshot(state);
       if(proposed!==undefined&&!disposed){options.onChange?.(proposed);if(!disposed)options.onApply?.(proposed);}
       if(result.selectedView!==undefined&&!disposed)options.onSelectView?.(result.selectedView);
     }finally{
