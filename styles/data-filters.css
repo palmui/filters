@@ -258,3 +258,8 @@ button.palm-ui-data-filters__operator:focus-visible { outline: var(--palm-contro
   .palm-ui-data-filters__rule-controls .palm-ui-data-filters__join { display: grid; grid-template-columns: minmax(0, 1fr); }
   .palm-ui-data-filters__rule-controls .palm-ui-data-filters__join button { justify-content: start; }
 }
+
+.palm-ui-data-filters--native [hidden] { display: none !important; }
+.palm-ui-data-filters--native .palm-ui-data-filters__native-spinner { animation: palm-ui-filter-spin 1s linear infinite; }
+@keyframes palm-ui-filter-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .palm-ui-data-filters--native .palm-ui-data-filters__native-spinner { animation: none; } }

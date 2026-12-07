@@ -1,0 +1,13 @@
+<!doctype html><html lang="en" data-palm-theme="midnight"><head><meta charset="utf-8"><title>Filters contracts</title></head><body><main id="host" style="max-width:640px;margin:24px"><span id="keep">Keep</span></main>
+<script type="module">
+import '@palmui/tokens/palm.css';import '@palmui/styles/index.css';import '@palmui/forms/styles.css';import '@palmui/modal/styles.css';import '@palmui/select/styles.css';import '@palmui/popover/styles.css';import '@shelamkoff/date-picker/style.css';import '../../styles/index.css';
+import {mountDataFilters} from '../../dist/dom.js';
+import {emptyFilter} from '../../dist/index.js';
+const events=[],requests=[];
+const fields=[{id:'title',label:'Title',type:'text'},{id:'amount',label:'Amount',type:'number'},{id:'budget',label:'Budget',type:'currency',currency:'USD'},{id:'date',label:'Date',type:'date',operators:['between','eq']},{id:'status',label:'Status',type:'select',options:[{label:'Published',value:'published'},{label:'Draft',value:'draft'}]},{id:'tags',label:'Tags',type:'multi-select',options:[{label:'A',value:'a'},{label:'B',value:'b'}]},{id:'remote',label:'Remote',type:'select',options:[],loadOptions:context=>new Promise(resolve=>requests.push({context,resolve}))}];
+const initial={combinator:'and',rules:[{kind:'rule',id:'published',field:'status',operator:'eq',value:'published'}]};
+const labels={add:'Add',chooseField:'Choose field',searchFields:'Search fields',value:'Value',done:'Done',apply:'Apply',cancel:'Cancel',clear:'Clear',close:'Close',operator:'Operator',filters:'Filters',edit:'Edit',remove:'Remove',yes:'Yes',no:'No',addGroup:'Add group',group:'Group',back:'Back',advanced:'Advanced',lower:'From',upper:'To',active:'Active',views:'Views',all:'All'};
+const options={fields,labels,locale:'en-US',value:initial,responsive:false,onApply:value=>events.push(value),operatorLabels:{between:'Between',eq:'Equals'},views:[{id:'published',label:'Published view',filter:initial}]};
+const binding=mountDataFilters(document.getElementById('host'),options);
+window.api={binding,events,fields,requests,initial,options,mountDataFilters,emptyFilter};document.body.dataset.ready='true';
+</script></body></html>
