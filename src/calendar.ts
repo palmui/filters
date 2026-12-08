@@ -41,7 +41,7 @@ export function mountFilterCalendar(host:HTMLElement,initial:FilterCalendarOptio
   function rootClass(){root.className='palm-ui-filter-calendar palm-ui-date-picker palm-ui-field-appearance--filled'+(options.size?' palm-ui-field-size--'+options.size:'');}
   function settings(value:FilterCalendarSelection|undefined,settingsMode:FilterCalendarMode,config:FilterCalendarOptions):CalendarDatePickerOptions{
     const locale=filterLocale(config.locale),russian=/^ru(?:-|$)/i.test(locale);
-    // The pinned gallery artifact supports month/year jumps; the upstream 0.1 API also supports inline ranges.
+    // The upstream 0.2 engine supplies month/year jumps and inline ranges.
     const extra=russian?{pickerLabel:'Выбор даты',todayLabel:'Сегодня',clearLabel:'Очистить дату',previousMonthLabel:'Предыдущий месяц',nextMonthLabel:'Следующий месяц',monthLabel:'Месяц',yearLabel:'Год',previousYearLabel:'Предыдущий год',nextYearLabel:'Следующий год',previousYearsLabel:'Предыдущие годы',nextYearsLabel:'Следующие годы',backToCalendarLabel:'К календарю'}:{};
     const extended={monthYearNavigation:true,months:1 as const,...extra};
     return {...extended,mode:settingsMode,locale,inline:true,clearable:true,showToday:true,disabled:!!config.disabled,value:calendarWidgetValue(value,settingsMode),onChange(value){

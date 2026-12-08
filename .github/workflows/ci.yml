@@ -55,7 +55,14 @@ jobs:
           ref: 3f6cc6a3423ecdba3095db91e72215be380568bb
           path: .dependencies/forms
           persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: Shelamkoff/date-picker
+          ref: 3c4485d567c25f458aac6ce2ad3f0d27565f7990
+          path: .dependencies/date-picker-engine
+          persist-credentials: false
       - run: |
+          (cd .dependencies/date-picker-engine && npm ci --ignore-scripts --no-audit --no-fund && npm run build && npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP")
           (cd .dependencies/core && npm install --ignore-scripts && npm pack --pack-destination "$RUNNER_TEMP")
           (cd .dependencies/tokens && npm pack --pack-destination "$RUNNER_TEMP")
           (cd .dependencies/styles && npm pack --pack-destination "$RUNNER_TEMP")
@@ -63,17 +70,18 @@ jobs:
           (cd .dependencies/popover && npm install --ignore-scripts --no-save "$RUNNER_TEMP/palmui-core-0.1.0.tgz" "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz" && npm pack --pack-destination "$RUNNER_TEMP")
           (cd .dependencies/select && npm install --ignore-scripts --no-save "$RUNNER_TEMP/palmui-core-0.1.0.tgz" "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz" && npm pack --pack-destination "$RUNNER_TEMP")
           (cd .dependencies/forms && npm install --ignore-scripts --no-save "$RUNNER_TEMP/palmui-core-0.1.0.tgz" "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz" "$RUNNER_TEMP/palmui-styles-0.1.0.tgz" "$RUNNER_TEMP/palmui-select-0.1.0.tgz" && npm pack --pack-destination "$RUNNER_TEMP")
-          npm install --ignore-scripts --no-save "$RUNNER_TEMP/palmui-core-0.1.0.tgz" "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz" "$RUNNER_TEMP/palmui-styles-0.1.0.tgz" "$RUNNER_TEMP/palmui-modal-0.1.0.tgz" "$RUNNER_TEMP/palmui-popover-0.1.0.tgz" "$RUNNER_TEMP/palmui-select-0.1.0.tgz" "$RUNNER_TEMP/palmui-forms-0.1.0.tgz"
+          npm install --ignore-scripts --no-save "$RUNNER_TEMP/palmui-core-0.1.0.tgz" "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz" "$RUNNER_TEMP/palmui-styles-0.1.0.tgz" "$RUNNER_TEMP/palmui-modal-0.1.0.tgz" "$RUNNER_TEMP/palmui-popover-0.1.0.tgz" "$RUNNER_TEMP/palmui-select-0.1.0.tgz" "$RUNNER_TEMP/palmui-forms-0.1.0.tgz" "$RUNNER_TEMP/shelamkoff-date-picker-0.2.0.tgz"
+      - name: Verify the calendar engine baseline
+        run: node --input-type=module -e 'import assert from "node:assert/strict"; import { readFileSync } from "node:fs"; assert.equal(JSON.parse(readFileSync("node_modules/@shelamkoff/date-picker/package.json", "utf8")).version, "0.2.0")'
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
       - run: |
-          cp vendor/date-picker-6de3c1e-range.tgz "$RUNNER_TEMP/shelamkoff-date-picker-0.1.0.tgz"
           npm pack --pack-destination "$RUNNER_TEMP"
           mkdir "$RUNNER_TEMP/consumer"
           cd "$RUNNER_TEMP/consumer"
           npm init -y >/dev/null
           npm install --ignore-scripts "$RUNNER_TEMP/palmui-filters-0.1.0.tgz"
           node --input-type=module -e "import { emptyFilter, compileFilter } from '@palmui/filters'; import { accessSync } from 'node:fs'; import assert from 'node:assert/strict'; assert.equal(compileFilter(emptyFilter(),[],()=>null)({}),true); assert.equal(typeof emptyFilter,'function'); accessSync(new URL(import.meta.resolve('@palmui/filters/styles.css'))); accessSync(new URL(import.meta.resolve('@palmui/filters/calendar'))); accessSync(new URL(import.meta.resolve('@palmui/filters/dom')));"
-          npm install --ignore-scripts "$RUNNER_TEMP/palmui-filters-0.1.0.tgz" "$RUNNER_TEMP/palmui-core-0.1.0.tgz" "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz" "$RUNNER_TEMP/palmui-styles-0.1.0.tgz" "$RUNNER_TEMP/palmui-modal-0.1.0.tgz" "$RUNNER_TEMP/palmui-popover-0.1.0.tgz" "$RUNNER_TEMP/palmui-select-0.1.0.tgz" "$RUNNER_TEMP/palmui-forms-0.1.0.tgz" "$RUNNER_TEMP/shelamkoff-date-picker-0.1.0.tgz"
+          npm install --ignore-scripts "$RUNNER_TEMP/palmui-filters-0.1.0.tgz" "$RUNNER_TEMP/palmui-core-0.1.0.tgz" "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz" "$RUNNER_TEMP/palmui-styles-0.1.0.tgz" "$RUNNER_TEMP/palmui-modal-0.1.0.tgz" "$RUNNER_TEMP/palmui-popover-0.1.0.tgz" "$RUNNER_TEMP/palmui-select-0.1.0.tgz" "$RUNNER_TEMP/palmui-forms-0.1.0.tgz" "$RUNNER_TEMP/shelamkoff-date-picker-0.2.0.tgz"
           node --input-type=module -e "import { mountDataFilters } from '@palmui/filters/dom'; import assert from 'node:assert/strict'; assert.equal(typeof mountDataFilters,'function');"

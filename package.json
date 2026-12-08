@@ -53,12 +53,12 @@
   },
   "devDependencies": {
     "typescript": "5.9.3",
-    "@shelamkoff/date-picker": "file:vendor/date-picker-6de3c1e-range.tgz",
+    "@shelamkoff/date-picker": "0.2.0",
     "@playwright/test": "1.65.0",
     "vite": "8.3.6"
   },
   "peerDependencies": {
-    "@shelamkoff/date-picker": "^0.1.0",
+    "@shelamkoff/date-picker": "^0.2.0",
     "@palmui/core": "^0.1.0",
     "@palmui/tokens": "^0.1.0",
     "@palmui/styles": "^0.1.0",
