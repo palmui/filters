@@ -122,3 +122,30 @@ test('native filter icons match shared outlines and use context-specific field s
   expect(await trigger.locator('svg path').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('d')))).toEqual(["M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227"])
   await expect(chip.locator('svg')).toHaveCount(0)
 })
+
+for (const mode of ['open','closed']) {
+ test('desktop filters keep their editor open for internal interactions in '+mode+' nested shadow roots',async({page})=>{
+  const result=await page.evaluate(mode=>{
+   const outer=document.createElement('div');document.body.prepend(outer);
+   const inner=document.createElement('div');outer.attachShadow({mode:'closed'}).append(inner);
+   const root=inner.attachShadow({mode}),style=document.createElement('style');style.textContent='button{min-height:24px}.palm-ui-data-filters__popup{position:fixed;inset:auto;margin:0}';
+   const host=document.createElement('div'),sibling=document.createElement('button');root.append(style,host,sibling);sibling.textContent='Outside';
+   const binding=window.api.mountDataFilters(host,{...window.api.options,responsive:false});
+   const find=text=>[...host.querySelectorAll('button')].find(button=>button.textContent.trim()===text||button.getAttribute('aria-label')===text);
+   const pointer=target=>target.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,composed:true}));
+   const open=()=>Boolean(host.querySelector('.palm-ui-data-filters__popup'));
+   try {
+    find('Add').click();const opened=open();
+    const title=find('Title');pointer(title);const inside=open();title.click();
+    const input=host.querySelector('.palm-ui-data-filters__popup input');pointer(input);input.focus();const editorInside=open();
+    input.value='shadow';input.dispatchEvent(new Event('input',{bubbles:true}));find('Done').click();
+    const applied=binding.getSnapshot().applied.rules.some(rule=>rule.value==='shadow');
+    find('Add').click();pointer(sibling);const siblingClosed=!open();
+    find('Add').click();pointer(document.body);const documentClosed=!open();
+    find('Add').click();sibling.focus();const focusClosed=!open();
+    return {opened,inside,editorInside,applied,siblingClosed,documentClosed,focusClosed};
+   } finally {binding.destroy();outer.remove();}
+  },mode);
+  expect(result).toEqual({opened:true,inside:true,editorInside:true,applied:true,siblingClosed:true,documentClosed:true,focusClosed:true});
+ });
+}

@@ -1,4 +1,4 @@
-import { createCleanupScope, createStore, type CleanupScope, type Cleanup, type ReadableStore } from '@palmui/core';
+import { createCleanupScope, createStore, listenOutsideInteraction, type CleanupScope, type Cleanup, type ReadableStore } from '@palmui/core';
 import { mountDialog, type DialogBinding } from '@palmui/modal';
 import { mountDropdownMenu, observeAnchoredPosition, showNativePopover, hideNativePopover, type Positioner } from '@palmui/popover';
 import { mountSelect } from '@palmui/select';
@@ -650,11 +650,9 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
   }
   try{
     mounted.add(host);scope.add(()=>mounted.delete(host));scope.add(store.destroy);host.append(root);scope.add(()=>root.remove());scope.add(releaseSurface);
-    const outside=(event:Event)=>{
-      if(!rendering&&surface&&!surface.mobile&&state.open&&!event.composedPath().includes(root))dispatch({type:'close'});
-    };
-    doc.addEventListener('pointerdown',outside,true);doc.addEventListener('focusin',outside,true);
-    scope.add(()=>{doc.removeEventListener('pointerdown',outside,true);doc.removeEventListener('focusin',outside,true);});
+    scope.add(listenOutsideInteraction([root],()=>{
+      if(!rendering&&surface&&!surface.mobile&&state.open)dispatch({type:'close'});
+    }));
     const resize=()=>{if(state.open)render();};media.addEventListener('change',resize);scope.add(()=>media.removeEventListener('change',resize));
     render();
   }catch(error){scope.dispose();throw error;}
