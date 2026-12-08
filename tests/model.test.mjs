@@ -48,3 +48,15 @@ test('editor preserves unchanged identity, prunes empty groups and avoids group 
  assert.equal(isFilterRuleValid(rule('r','active','contains','x'),fields[4]),false);
  assert.ok(Object.isFrozen(filterOperators(fields[0])));
 });
+
+test('sparse filter groups and values are invalid rather than matching every row',()=>{
+ const fields=[{id:'tags',label:'Tags',type:'multi-select',options:[{value:'a',label:'A'}]}];
+ const sparse=new Array(2);sparse[1]={kind:'rule',id:'r',field:'tags',operator:'anyOf',value:['a']};
+ assert.equal(compileFilter({combinator:'and',rules:sparse},fields,row=>row.tags)({tags:['a']}),false);
+ const oversized=new Array(100001);
+ assert.equal(compileFilter({combinator:'and',rules:oversized},fields,row=>row.tags)({tags:['a']}),false);
+ const value=new Array(2);value[1]='a';
+ const rule={kind:'rule',id:'r',field:'tags',operator:'anyOf',value};
+ assert.equal(isFilterRuleValid(rule,fields[0]),false);
+ assert.equal(compileFilter({combinator:'and',rules:[rule]},fields,row=>row.tags)({tags:['a']}),false);
+});

@@ -55,7 +55,13 @@ export function isFilterRuleValid(rule: FilterRule, field?: FilterField): boolea
     case 'number': return number(value)
     case 'date': return date(value)
     case 'select': return validOption(value, field)
-    case 'multi-select': return Array.isArray(value) && value.length > 0 && value.every(item => validOption(item, field))
+    case 'multi-select': {
+      if (!Array.isArray(value) || !value.length) return false
+      for (let index = 0; index < value.length; index++) {
+        if (!Object.hasOwn(value, index) || !validOption(value[index], field)) return false
+      }
+      return true
+    }
     case 'text': return typeof value === 'string' && value.trim().length > 0
   }
 }
@@ -88,7 +94,12 @@ function readExpression(value: unknown, fields: ReadonlyMap<string, FilterField>
   let count = 0
   function read(group: unknown, depth: number): FilterExpression {
     if (!isRecord(group) || (group.combinator !== 'and' && group.combinator !== 'or') || !Array.isArray(group.rules) || depth > maxDepth) throw new Error('Invalid filter group')
-    const rules = group.rules.map((node: unknown): FilterNode => {
+    // Reject oversized and sparse arrays before allocation; Array.map silently skips holes.
+    const source = group.rules
+    if (source.length > maxNodes - count) throw new Error('Invalid filter node budget')
+    const rules = Array.from({length: source.length}, (_, index): FilterNode => {
+      if (!Object.hasOwn(source, index)) throw new Error('Sparse filter group')
+      const node: unknown = source[index]
       if (++count > maxNodes || !isRecord(node) || typeof node.id !== 'string' || !node.id.trim() || ids.has(node.id)) throw new Error('Invalid filter ID or node budget')
       const id = node.id
       ids.add(id)
@@ -100,9 +111,9 @@ function readExpression(value: unknown, fields: ReadonlyMap<string, FilterField>
       if (node.kind !== 'rule' || typeof node.field !== 'string') throw new Error('Invalid filter rule')
       const rawValue = node.value
       const rule: FilterRule = { kind: 'rule', id, field: node.field, operator: node.operator as FilterOperator,
-        value: (Array.isArray(rawValue) ? Object.freeze([...rawValue]) : rawValue) as FilterRule['value'] }
+        value: rawValue as FilterRule['value'] }
       if (!isFilterRuleValid(rule, fields.get(rule.field))) throw new Error('Invalid filter value')
-      return Object.freeze(rule)
+      return Object.freeze({...rule,value:Array.isArray(rawValue) ? Object.freeze([...rawValue]) as FilterRule['value'] : rule.value})
     })
     return Object.freeze({ combinator: group.combinator, rules: Object.freeze(rules) })
   }
