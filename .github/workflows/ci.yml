@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: palmui/styles
-          ref: 98e1457aa50010d5544a4cac20fec6f3037b1bb2
+          ref: 8cc8fc3566659b084dfab461d8363f6877319a67
           path: .dependencies/styles
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -40,19 +40,19 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: palmui/popover
-          ref: 23b37d0dcc48264bb6ff26dbb314039ee7de53ed
+          ref: b21824ca5886fd4f8162b00bc46d6f0d6be2f2a9
           path: .dependencies/popover
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: palmui/select
-          ref: cf680fddd5b0e7741eeb93696c820b47561e38be
+          ref: f941815b3a753bfd5c480a2e9deca3cfba453547
           path: .dependencies/select
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: palmui/forms
-          ref: b26c287da5a2ed1b2a6e316813166ea159d40b66
+          ref: 3f6cc6a3423ecdba3095db91e72215be380568bb
           path: .dependencies/forms
           persist-credentials: false
       - run: |
