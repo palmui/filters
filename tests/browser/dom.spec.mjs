@@ -9,10 +9,17 @@ test('native text editing retains focus and commits plain text, with external co
  await popup(page).getByRole('button',{name:'Done',exact:true}).click();
  expect((await model(page)).rules[1].value).toBe('<img src=x onerror=alert(1)>');await expect(page.locator('#host img')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Add',exact:true})).toBeFocused();
- await page.evaluate(()=>window.api.binding.update({controlled:true}));
+ const accepted=await model(page);
+ await page.evaluate(()=>{window.api.proposals=[];window.api.binding.update({controlled:true,onChange:next=>window.api.proposals.push(next)});});
  await page.getByRole('button',{name:'Clear',exact:true}).click();
- expect((await model(page)).rules.length).toBe(2);
+ expect(await model(page)).toEqual(accepted);
+ expect(await page.evaluate(()=>({changes:window.api.proposals,applies:window.api.events}))).toEqual({changes:[{combinator:'and',rules:[]}],applies:[accepted,{combinator:'and',rules:[]}]});
  await expect(page.locator('.palm-ui-data-filters__chip-edit')).toHaveCount(2);
+ await page.evaluate(()=>window.api.binding.update({onChange:next=>{window.api.proposals.push(next);window.api.binding.setValue(next);}}));
+ await page.getByRole('button',{name:'Clear',exact:true}).click();
+ expect(await model(page)).toEqual({combinator:'and',rules:[]});
+ await expect(page.locator('.palm-ui-data-filters__chip-edit')).toHaveCount(0);
+ expect(await page.evaluate(()=>window.api.proposals)).toEqual([{combinator:'and',rules:[]},{combinator:'and',rules:[]}]);
 });
 test('apply transaction supports remove/cancel, nested groups and explicit clear',async({page})=>{
  await page.evaluate(()=>window.api.binding.update({applyMode:'apply'}));
@@ -46,12 +53,25 @@ test('date range stays incomplete until second selection and operator changes re
 test('remote select aborts on editor replacement and stale results do not alter model',async({page})=>{
  await choose(page,'Remote');
  await popup(page).getByRole('combobox').first().click();await expect.poll(()=>page.evaluate(()=>window.api.requests.length)).toBe(1);
+ expect(await page.evaluate(()=>window.api.requests[0].context.signal.aborted)).toBe(false);
  await page.keyboard.press('Escape');
  await page.evaluate(()=>window.api.binding.close());
  expect(await page.evaluate(()=>window.api.requests[0].context.signal.aborted)).toBe(true);
- await page.evaluate(()=>window.api.requests[0].resolve({data:[{value:'late',label:'Late'}]}));
- expect((await model(page)).rules.length).toBe(1);
- await expect(page.locator('.palm-ui-data-filters__popup')).toHaveCount(0);
+ await expect(popup(page)).toHaveCount(0);
+ await choose(page,'Remote');
+ await popup(page).getByRole('combobox').first().click();
+ await expect.poll(()=>page.evaluate(()=>window.api.requests.length)).toBe(2);
+ expect(await page.evaluate(()=>window.api.requests[1].context.signal.aborted)).toBe(false);
+ await page.evaluate(async()=>{window.api.requests[0].resolve({data:[{value:'late',label:'Late'}]});await new Promise(resolve=>setTimeout(resolve,0));});
+ await expect(page.getByRole('option',{name:'Late',exact:true})).toHaveCount(0);
+ expect((await model(page)).rules).toEqual((await page.evaluate(()=>window.api.initial)).rules);
+ expect(await page.evaluate(()=>window.api.events)).toEqual([]);
+ await page.evaluate(()=>window.api.requests[1].resolve({data:[{value:'current',label:'Current'}]}));
+ await page.getByRole('option',{name:'Current',exact:true}).click();
+ await popup(page).getByRole('button',{name:'Done',exact:true}).click();
+ expect((await model(page)).rules[1]).toMatchObject({kind:'rule',field:'remote',operator:'eq',value:'current'});
+ expect(await page.evaluate(()=>window.api.events)).toEqual([await model(page)]);
+ await expect(popup(page)).toHaveCount(0);
 });
 test('facet mode and mobile sheet support selection and cancellation; teardown preserves host',async({page})=>{
  await page.setViewportSize({width:390,height:844});await page.evaluate(()=>window.api.binding.update({variant:'fields',responsive:true}));
@@ -83,20 +103,28 @@ test('custom value editor owns an abortable lifecycle and ignores delayed writes
  await page.evaluate(()=>{
    window.api.contexts=[];window.api.releases=0;
    window.api.binding.update({renderValue(host,ctx){
+     const index=window.api.contexts.length;
      window.api.contexts.push(ctx);
      const node=document.createElement('input');node.setAttribute('aria-label','Custom');node.oninput=()=>ctx.setValue(node.value);host.append(node);
-     return ()=>window.api.releases++;
+     return ()=>{window.api.releases++;(window.api.releasedEditors??=[]).push(index);};
    }});
  });
  await choose(page,'Title');await popup(page).getByRole('textbox',{name:'Custom'}).fill('first');
  await popup(page).getByRole('button',{name:/Operator:/}).click();await page.getByRole('menuitemradio',{name:'Equals',exact:true}).click();
- expect(await page.evaluate(()=>window.api.contexts[0].signal.aborted)).toBe(true);
- await page.evaluate(()=>window.api.contexts[0].setValue('stale'));
+ expect(await page.evaluate(()=>({signals:window.api.contexts.map(ctx=>ctx.signal.aborted),released:window.api.releasedEditors}))).toEqual({signals:[true,false],released:[0]});
  await popup(page).getByRole('textbox',{name:'Custom'}).fill('fresh');
+ expect(await page.evaluate(()=>window.api.contexts[1].getValue())).toBe('fresh');
+ // Deliver the obsolete value after the new editor has a valid value. A
+ // later user edit must not accidentally hide a stale callback defect.
+ await page.evaluate(()=>window.api.contexts[0].setValue('stale'));
+ expect(await page.evaluate(()=>window.api.contexts[1].getValue())).toBe('fresh');
+ expect(await page.evaluate(()=>window.api.contexts[0].getValue())).toBe(null);
  await popup(page).getByRole('button',{name:'Done',exact:true}).click();
  expect((await model(page)).rules[1].value).toBe('fresh');
- expect(await page.evaluate(()=>window.api.releases)).toBe(2);
- expect(await page.evaluate(()=>window.api.contexts.every(ctx=>ctx.signal.aborted))).toBe(true);
+ const applied=await model(page);
+ await page.evaluate(()=>{window.api.contexts[0].setValue('late');window.api.contexts[1].setValue('late');});
+ expect(await model(page)).toEqual(applied);
+ expect(await page.evaluate(()=>({count:window.api.releases,released:window.api.releasedEditors,signals:window.api.contexts.map(ctx=>ctx.signal.aborted),events:window.api.events}))).toEqual({count:2,released:[0,1],signals:[true,true],events:[applied]});
 });
 
 test('native filter icons match shared outlines and use context-specific field sizes',async({page})=>{
