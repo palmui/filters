@@ -147,3 +147,112 @@ test('compiled expression keeps group logic, fields and original values after ca
  source.combinator='or';branch.combinator='and';branch.rules[0].value='changed';source.rules[1].value[0]=100;source.rules.pop();
  assert.deepEqual(rows.map(predicate),expected);
 });
+
+test('operator catalogs preserve defaults, order, supported choices and explicit empty overrides',()=>{
+ const catalogs={text:['contains','eq','neq','notContains','startsWith','empty','notEmpty'],number:['eq','neq','gt','gte','lt','lte','between','empty','notEmpty'],currency:['eq','neq','gt','gte','lt','lte','between','empty','notEmpty'],date:['eq','neq','lt','gt','lte','gte','between','empty','notEmpty'],select:['eq','neq','empty','notEmpty'],'multi-select':['anyOf','allOf','noneOf','empty','notEmpty'],boolean:['eq','neq','empty','notEmpty']};
+ for(const [type,operators] of Object.entries(catalogs)){
+  const field={id:'field',label:'Field',type,options:[],currency:'USD'};
+  assert.deepEqual(filterOperators(field),operators,type);
+  assert.deepEqual(filterOperators({...field,operators:[]}),[],type);
+  const requested=Object.freeze([operators.at(-1),'unsupported',operators[0],operators.at(-1)]);
+  assert.deepEqual(filterOperators({...field,operators:requested}),[operators.at(-1),operators[0]],type);
+  assert.ok(Object.isFrozen(filterOperators({...field,operators:requested})));
+ }
+ assert.deepEqual(emptyFilter(),{combinator:'and',rules:[]});
+ for(const combinator of ['and','or']){
+  const root={combinator,rules:[]};
+  const predicate=compileFilter(root,fields,()=>assert.fail('empty filter must not access the row'));
+  assert.equal(predicate({}),true);
+  assert.deepEqual(parseFilter(serializeFilter(root),fields),root);
+ }
+});
+
+test('local civil date helpers preserve midnight and four-digit years',()=>{
+ for(const [key,parts] of [['0005-01-09',[5,0,9]],['2024-02-29',[2024,1,29]],['2026-03-07',[2026,2,7]]]){
+  const local=localFilterDate(key);
+  assert.ok(local instanceof Date,key);
+  assert.deepEqual([local.getFullYear(),local.getMonth(),local.getDate()],parts,key);
+  assert.deepEqual([local.getHours(),local.getMinutes(),local.getSeconds(),local.getMilliseconds()],[0,0,0,0],key);
+  assert.equal(filterDateKey(local),key);
+ }
+ for(const key of ['2025-02-29','2024-01-00','2024-04-31','2024-3-07','2024-03-7'])assert.equal(localFilterDate(key),null,key);
+});
+
+test('validation accepts equal endpoints, rejects blank text and distinguishes local and remote option keys',()=>{
+ for(const [id,type,value] of [['amount','number',0],['cost','currency',1.25],['date','date','2024-02-29']]){
+  const field={id,label:id,type,currency:'USD'};
+  const exact=rule('r',id,'between',[value,value]);
+  assert.equal(isFilterRuleValid(exact,field),true);
+  const predicate=compileFilter(expression(exact),[field],row=>row[id]);
+  assert.equal(predicate({[id]:value}),true);
+ }
+ const title=fields[0];
+ for(const value of ['', ' ', '\t\n'])assert.equal(isFilterRuleValid(rule('r','title','contains',value),title),false);
+ assert.equal(isFilterRuleValid(rule('r','title','contains',' x '),title),true);
+ const fail=()=>assert.fail('headless validation must not call option transports');
+ for(const type of ['select','multi-select']){
+  const local={id:'option',label:'Option',type,options:[{label:'Zero',value:0},{label:'One',value:1}]};
+  const choice=value=>rule('r','option',type==='select'?'eq':'anyOf',type==='select'?value:[value]);
+  assert.equal(isFilterRuleValid(choice(0),local),true);
+  for(const key of ['0','remote',2]){
+   assert.equal(isFilterRuleValid(choice(key),local),false);
+   for(const transport of ['loadOptions','searchOptions']){
+    const field={...local,[transport]:fail};
+    const candidate=choice(key);
+    assert.equal(isFilterRuleValid(candidate,field),true);
+    const predicate=compileFilter(expression(candidate),[field],row=>row.option);
+    assert.equal(predicate({option:type==='select'?key:[key]}),true);
+   }
+  }
+  for(const invalid of ['',NaN,Infinity,true,null])assert.equal(isFilterRuleValid(choice(invalid),{...local,loadOptions:fail}),false);
+ }
+});
+
+test('currency comparisons are numeric and empty operators treat missing, null and empty containers consistently',()=>{
+ const field={id:'cost',label:'Cost',type:'currency',currency:'USD'};
+ const values=[4,5,6,'5',false,null,undefined,NaN,Infinity];
+ const cases=[['eq',5,[false,true,false,false,false,false,false,false,false]],['neq',5,[true,false,true,false,false,false,false,false,false]],['gte',5,[false,true,true,false,false,false,false,false,false]],['between',[4,5],[true,true,false,false,false,false,false,false,false]]];
+ for(const [op,value,expected] of cases){
+  const predicate=compileFilter(expression(rule('r','cost',op,value)),[field],row=>row.cost);
+  assert.deepEqual(values.map(cost=>predicate({cost})),expected,op);
+ }
+ const inputs=[undefined,null,'',[],false,0,' ',[0],{}];
+ const empty=[true,true,true,true,false,false,false,false,false];
+ for(const [op,expected] of [['empty',empty],['notEmpty',empty.map(value=>!value)]]){
+  const predicate=compileFilter(expression(rule('r','cost',op,null)),[field],row=>row.cost);
+  assert.deepEqual(inputs.map(cost=>predicate({cost})),expected,op);
+ }
+});
+
+test('editing nested rules preserves sibling identities, insertion order and requested group combinators',()=>{
+ const a=Object.freeze(rule('filter-1','active','eq',true));
+ const b=Object.freeze(rule('filter-3','title','contains','Ada'));
+ const c=Object.freeze(rule('filter-4','amount','eq',5));
+ const group=Object.freeze({kind:'group',id:'filter-2',combinator:'or',rules:Object.freeze([b,c])});
+ const model=Object.freeze({combinator:'and',rules:Object.freeze([a,group])});
+ assert.equal(nextFilterId({combinator:'and',rules:[]}), 'filter-1');
+ assert.equal(nextFilterId(model),'filter-5');
+ const revised=Object.freeze({...b,value:'Grace'});
+ const edited=saveFilterRule(model,revised);
+ assert.deepEqual(edited,{combinator:'and',rules:[a,{...group,rules:[revised,c]}]});
+ assert.equal(edited.rules[0],a);
+ assert.equal(edited.rules[1].rules[1],c);
+ assert.equal(findFilterNode(edited,b.id),revised);
+ assert.equal(findFilterNode(model,b.id),b);
+ const d=Object.freeze(rule('filter-5','active','eq',false));
+ const inserted=saveFilterRule(edited,d,group.id);
+ assert.deepEqual(inserted,{combinator:'and',rules:[a,{...group,rules:[revised,c,d]}]});
+ assert.equal(inserted.rules[0],a);
+ assert.equal(saveFilterRule(edited,d,'unknown'),edited);
+ assert.equal(saveFilterRule(edited,d,a.id),edited);
+ const appended=saveFilterRule(edited,d);
+ assert.deepEqual(appended,{combinator:'and',rules:[a,edited.rules[1],d]});
+ assert.equal(appended.rules[1],edited.rules[1]);
+ const grouped=saveFilterRule(edited,d,undefined,'or');
+ assert.deepEqual(grouped,{combinator:'and',rules:[a,edited.rules[1],{kind:'group',id:'filter-6',combinator:'or',rules:[d]}]});
+ const removed=updateFilterNode(grouped,b.id,()=>null);
+ assert.deepEqual(removed,{combinator:'and',rules:[a,{...group,rules:[c]},grouped.rules[2]]});
+ assert.equal(removed.rules[2],grouped.rules[2]);
+ assert.deepEqual(model.rules,[a,group]);
+ assert.deepEqual(group.rules,[b,c]);
+});
