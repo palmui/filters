@@ -75,6 +75,16 @@ jobs:
         run: npm run test:coverage
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+      - name: Measure browser execution coverage
+        run: npm run test:browser:coverage
+      - name: Upload browser coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: filters-browser-coverage
+          path: coverage/browser/
+          if-no-files-found: ignore
+          retention-days: 7
       - run: |
           npm pack --pack-destination "$RUNNER_TEMP"
           mkdir "$RUNNER_TEMP/consumer"
