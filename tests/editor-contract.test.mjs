@@ -116,6 +116,16 @@ test('removing a target group invalidates a pending editor rather than resurrect
   assert.notEqual(removed.state.revision, revision);
   assert.equal(act(removed.state, { type: 'commitRule' }, opts), removed.state);
   assert.equal(act(removed.state, { type: 'value', revision, value: 6 }, opts), removed.state);
+  // A stale callback also must be rejected when another valid editor is active.
+  let replacement = act(removed.state, {type:'startField'}, opts);
+  replacement = act(replacement,{type:'chooseField',fieldId:'amount'},opts);
+  replacement = value(replacement,9,opts).state;
+  assert.equal(run(replacement,{type:'value',revision,value:6},opts).state,replacement);
+  assert.equal(run(replacement,{type:'operator',revision,operator:'between'},opts).state,replacement);
+  assert.equal(replacement.editing.value,9);
+  const replacementCommit=run(replacement,{type:'commitRule'},opts);
+  assert.equal(replacementCommit.publish,undefined);
+  assert.deepEqual(replacementCommit.state.draft.rules.map(rule=>[rule.field,rule.value]),[['amount',9]]);
   const applied = run(removed.state, { type: 'apply' }, opts);
   assert.deepEqual(applied.publish, emptyFilter());
   assert.equal(applied.state.open, false);
@@ -151,6 +161,10 @@ test('custom and remote value editors never use local automatic choice commit', 
     assert.equal(r.publish, undefined);
     assert.equal(r.state.open, true);
     assert.equal(r.state.editing.value, 'draft');
+    assert.equal(r.state.applied,model);
+    const committed=run(r.state,{type:'commitRule'},opts);
+    assert.equal(committed.state.open,false);
+    assert.deepEqual(committed.publish,{combinator:'and',rules:[{...model.rules[0],value:'draft'}]});
   }
 });
 
@@ -167,4 +181,41 @@ test('facet removal and clearing are reviewable and cancelable in explicit apply
   assert.equal(cleared.state.step, 'review');
   assert.equal(cleared.publish, undefined);
   assert.deepEqual(run(cleared.state, { type: 'apply' }, opts).publish, emptyFilter());
+});
+
+test('external acknowledgement of a staged draft retains its editor; replacement invalidates the revision',()=>{
+ const opts={fields,applyMode:'apply'};
+ const original=Object.freeze({combinator:'and',rules:Object.freeze([Object.freeze({...status})])});
+ let s=open(original,'panel',opts);
+ s=act(s,{type:'startField'},opts);
+ s=act(s,{type:'chooseField',fieldId:'amount'},opts);
+ s=value(s,15,opts).state;
+ const staged=run(s,{type:'commitRule'},opts);
+ assert.equal(staged.publish,undefined);
+ assert.equal(staged.state.applied,original);
+ assert.equal(filterEditorChanged(staged.state),true);
+ assert.equal(staged.state.draft.rules.length,2);
+ const draftCopy=JSON.parse(JSON.stringify(staged.state.draft));
+ let live=act(staged.state,{type:'edit',ruleId:staged.state.draft.rules[1].id},opts);
+ const revision=live.revision;
+ const ack=run(live,{type:'externalModel',model:draftCopy},opts);
+ assert.equal(ack.publish,undefined);
+ assert.equal(ack.state.open,true);
+ assert.equal(ack.state.editing,live.editing);
+ assert.equal(ack.state.revision,revision);
+ assert.equal(ack.state.applied,draftCopy);
+ assert.equal(filterEditorChanged(ack.state),false);
+ const replacement={combinator:'and',rules:[]};
+ const rejected=run(ack.state,{type:'externalModel',model:replacement},opts);
+ assert.equal(rejected.publish,undefined);
+ assert.equal(rejected.state.open,false);
+ assert.equal(rejected.state.editing,null);
+ live=act(rejected.state,{type:'open',mode:'quick'},opts);
+ live=act(live,{type:'chooseField',fieldId:'amount'},opts);
+ live=value(live,20,opts).state;
+ assert.equal(act(live,{type:'value',revision,value:99},opts),live);
+ const commit=run(live,{type:'commitRule'},opts);
+ assert.equal(commit.state.open,false);
+ assert.equal(commit.publish.rules[0].value,20);
+ assert.deepEqual(original.rules,[status]);
 });
