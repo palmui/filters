@@ -219,3 +219,183 @@ test('external acknowledgement of a staged draft retains its editor; replacement
  assert.equal(commit.publish.rules[0].value,20);
  assert.deepEqual(original.rules,[status]);
 });
+
+test('closed and reopened editor state is immutable and discards abandoned drafts', () => {
+  const closed = createFilterEditorState(initial);
+  assert.deepEqual(closed, { applied: initial, draft: initial, open: false, mode: 'panel', step: 'group', editing: null, targetGroup: null, createGroup: false, chipId: null, query: '', revision: 0 });
+  assert.ok(Object.isFrozen(closed));
+  assert.equal(act(closed, { type: 'close' }), closed);
+  const opts = { fields, applyMode: 'apply' };
+  const panel = open(initial, 'panel', opts);
+  const draft = run(panel, { type: 'remove', id: status.id }, opts);
+  assert.equal(draft.publish, undefined);
+  assert.deepEqual(draft.state.draft, { combinator: 'and', rules: [] });
+  const reopened = run(draft.state, { type: 'open', mode: 'quick' }, opts);
+  assert.equal(reopened.publish, undefined);
+  assert.equal(reopened.state.draft, initial);
+  assert.equal(reopened.state.applied, initial);
+  assert.equal(reopened.state.step, 'field');
+  assert.ok(Object.isFrozen(reopened.state));
+  const queried = act(reopened.state, { type: 'query', query: 'st' }, opts);
+  assert.equal(act(queried, { type: 'query', query: 'st' }, opts), queried);
+  const backed = act(queried, { type: 'back' }, opts);
+  assert.equal(backed.step, 'field');
+  assert.equal(backed.query, '');
+  const typed = act(backed, { type: 'query', query: 'status' }, opts);
+  const canceled = act(typed, { type: 'close' }, opts);
+  assert.equal(canceled.open, false);
+  assert.equal(canceled.query, '');
+  assert.equal(canceled.draft, initial);
+  assert.equal(act(canceled, { type: 'close' }, opts), canceled);
+  const chip = open(initial, 'quick', opts, { chipId: status.id });
+  assert.equal(act(chip, { type: 'close' }, opts).chipId, null);
+  assert.equal(act(chip, { type: 'query', query: 'irrelevant' }, opts), chip);
+  assert.equal(act(chip, { type: 'externalModel', model: structuredClone(initial) }, opts), chip);
+  assert.equal(chip.editing, status);
+  assert.equal(queried.query, 'st');
+});
+
+test('automatic choice commits only an intentional local single-choice chip action', () => {
+  const revised = { ...status, value: 'draft' };
+  const chip = open(initial, 'quick', config, { chipId: status.id });
+  const manual = value(chip, 'draft');
+  assert.equal(manual.publish, undefined);
+  assert.equal(manual.state.open, true);
+  assert.deepEqual(manual.state.editing, revised);
+  assert.equal(manual.state.applied, initial);
+  assert.deepEqual(run(manual.state, { type: 'commitRule' }).publish, { combinator: 'and', rules: [revised] });
+  const unequal = run(chip, { type: 'operator', operator: 'neq', revision: chip.revision });
+  assert.equal(unequal.publish, undefined);
+  assert.equal(unequal.state.open, true);
+  assert.deepEqual(unequal.state.editing, { ...status, operator: 'neq' });
+  const empty = run(chip, { type: 'operator', operator: 'empty', revision: chip.revision });
+  assert.deepEqual(empty.publish, { combinator: 'and', rules: [{ ...status, operator: 'empty', value: null }] });
+  assert.equal(empty.state.open, false);
+  assert.equal(empty.state.chipId, null);
+  for (const mode of ['quick', 'facet', 'panel']) {
+    const s = mode === 'quick' ? act(open(initial, mode), { type: 'chooseField', fieldId: 'status' }) : open(initial, mode, config, { chipId: status.id });
+    assert.equal(filterEditorInstantChoice(s, config), false);
+    const change = value(s, 'draft', config, true);
+    assert.equal(change.publish, undefined);
+    assert.equal(change.state.open, true);
+    assert.equal(change.state.applied, initial);
+  }
+  const typed = { kind: 'rule', id: 'numeric', field: 'amount', operator: 'eq', value: 5 };
+  const numeric = open({ combinator: 'and', rules: [typed] }, 'quick', config, { chipId: typed.id });
+  assert.equal(filterEditorInstantChoice(numeric, config), false);
+  assert.equal(value(numeric, 6, config, true).publish, undefined);
+  const search = { id: 'search', label: 'Search', type: 'select', options: [], searchOptions: () => assert.fail('editor must not call transport') };
+  const remoteConfig = { fields: new Map([...fields, ['search', search]]) };
+  const remote = { ...status, field: 'search' };
+  const remoteModel = { combinator: 'and', rules: [remote] };
+  const searching = open(remoteModel, 'quick', remoteConfig, { chipId: remote.id });
+  assert.equal(filterEditorInstantChoice(searching, remoteConfig), false);
+  const selected = value(searching, 'draft', remoteConfig, true);
+  assert.equal(selected.publish, undefined);
+  assert.equal(selected.state.applied, remoteModel);
+  assert.equal(selected.state.open, true);
+});
+
+test('group creation and insertion honor current policies and preserve prior draft edits', () => {
+  const group = { kind: 'group', id: 'group', combinator: 'and', rules: [status] };
+  const model = { combinator: 'and', rules: [group] };
+  const opts = { fields, applyMode: 'apply' };
+  let s = open(model, 'quick', opts, { chipId: group.id });
+  assert.equal(s.mode, 'panel');
+  assert.equal(s.step, 'group');
+  assert.equal(s.chipId, group.id);
+  assert.equal(act(s, { type: 'startField', groupId: group.id, newGroup: true }, opts), s);
+  const closed = createFilterEditorState(model);
+  assert.equal(act(closed, { type: 'combinator', groupId: group.id, combinator: 'or' }, opts), closed);
+  assert.equal(act(closed, { type: 'remove', id: 'absent' }, opts), closed);
+  s = act(s, { type: 'startField', groupId: group.id }, opts);
+  s = act(s, { type: 'chooseField', fieldId: 'amount' }, opts);
+  s = value(s, 7, opts).state;
+  const nested = { kind: 'rule', id: 'filter-1', field: 'amount', operator: 'eq', value: 7 };
+  const inserted = run(s, { type: 'commitRule' }, opts);
+  assert.equal(inserted.publish, undefined);
+  assert.equal(inserted.state.applied, model);
+  assert.deepEqual(inserted.state.draft, { combinator: 'and', rules: [{ ...group, rules: [status, nested] }] });
+  const changeGroup = run(inserted.state, { type: 'combinator', groupId: group.id, combinator: 'or' }, opts);
+  assert.equal(changeGroup.publish, undefined);
+  assert.deepEqual(changeGroup.state.draft, { combinator: 'and', rules: [{ ...group, combinator: 'or', rules: [status, nested] }] });
+  const changeRoot = run(changeGroup.state, { type: 'combinator', combinator: 'or' }, opts);
+  const expected = { combinator: 'or', rules: [{ ...group, combinator: 'or', rules: [status, nested] }] };
+  assert.deepEqual(changeRoot.state.draft, expected);
+  assert.equal(changeRoot.publish, undefined);
+  assert.equal(act(changeRoot.state, { type: 'combinator', combinator: 'or' }, opts), changeRoot.state);
+  assert.deepEqual(run(changeRoot.state, { type: 'apply' }, opts).publish, expected);
+  assert.deepEqual(model, { combinator: 'and', rules: [group] });
+  let creating = act(inserted.state, { type: 'startField', newGroup: true }, opts);
+  creating = act(creating, { type: 'chooseField', fieldId: 'amount' }, opts);
+  creating = value(creating, 9, opts).state;
+  const forbidden = run(creating, { type: 'commitRule' }, { ...opts, allowGroups: false });
+  assert.equal(forbidden.state, creating);
+  assert.equal(forbidden.publish, undefined);
+  const created = run(creating, { type: 'commitRule' }, opts);
+  assert.equal(created.publish, undefined);
+  assert.deepEqual(created.state.draft.rules[1], { kind: 'group', id: 'filter-3', combinator: 'or', rules: [{ ...nested, id: 'filter-2', value: 9 }] });
+  const switched = act(creating, { type: 'edit', ruleId: status.id }, opts);
+  assert.equal(switched.targetGroup, null);
+  assert.equal(switched.createGroup, false);
+  assert.equal(switched.editing, status);
+  const groupTarget = act(inserted.state, { type: 'startField', groupId: group.id }, opts);
+  const edit = act(groupTarget, { type: 'edit', ruleId: status.id }, opts);
+  assert.equal(edit.targetGroup, null);
+  assert.equal(edit.createGroup, false);
+});
+
+test('facet selects appropriate preferred operators without overriding explicit supported fallbacks', () => {
+  const choices = new Map([
+    ['status', { ...fields.get('status'), operators: ['neq', 'eq'] }],
+    ['tags', { ...fields.get('tags'), operators: ['noneOf', 'allOf', 'anyOf'] }],
+    ['search', { ...fields.get('status'), id: 'search', operators: ['neq'] }],
+    ['other', { ...fields.get('tags'), id: 'other', operators: ['noneOf'] }],
+  ]);
+  const opts = { fields: choices };
+  for (const [fieldId, expected] of [['status', 'eq'], ['tags', 'allOf'], ['search', 'neq'], ['other', 'noneOf']]) {
+    const facet = open({ combinator: 'and', rules: [] }, 'facet', opts);
+    const selected = act(facet, { type: 'chooseField', fieldId }, opts);
+    assert.deepEqual(selected.editing, { kind: 'rule', id: 'filter-1', field: fieldId, operator: expected, value: null });
+    assert.equal(selected.step, 'rule');
+    assert.equal(act(selected, { type: 'back' }, opts).step, 'field');
+  }
+  const existing = act(open(initial, 'facet', opts), { type: 'chooseField', fieldId: 'status' }, opts);
+  assert.equal(existing.editing, status);
+  const back = act(existing, { type: 'back' }, opts);
+  assert.equal(back.step, 'field');
+  assert.equal(back.editing, null);
+  assert.equal(back.applied, initial);
+});
+
+test('remove and clear invalidate an existing rule editor but not an unrelated pending rule', () => {
+  const amount = { kind: 'rule', id: 'amount-rule', field: 'amount', operator: 'eq', value: 5 };
+  const model = { combinator: 'and', rules: [status, amount] };
+  for (const mode of ['panel', 'facet']) {
+    const opts = { fields, applyMode: 'apply' };
+    const s = open(model, mode, opts, { chipId: status.id });
+    const other = run(s, { type: 'remove', id: amount.id }, opts);
+    assert.equal(other.publish, undefined);
+    assert.equal(other.state.editing, status);
+    assert.deepEqual(other.state.draft, { combinator: 'and', rules: [status] });
+    const removed = run(s, { type: 'remove', id: status.id }, opts);
+    assert.equal(removed.publish, undefined);
+    assert.equal(removed.state.editing, null);
+    assert.equal(removed.state.step, 'group');
+    assert.deepEqual(removed.state.draft, { combinator: 'and', rules: [amount] });
+    assert.equal(run(removed.state, { type: 'commitRule' }, opts).publish, undefined);
+    const cleared = run(s, { type: 'clear' }, opts);
+    assert.equal(cleared.publish, undefined);
+    assert.equal(cleared.state.editing, null);
+    assert.equal(cleared.state.step, mode === 'facet' ? 'review' : 'group');
+    assert.deepEqual(cleared.state.draft, { combinator: 'and', rules: [] });
+    assert.equal(cleared.state.applied, model);
+    assert.equal(act(cleared.state, { type: 'close' }, opts).draft, model);
+    assert.deepEqual(run(cleared.state, { type: 'apply' }, opts).publish, { combinator: 'and', rules: [] });
+  }
+  const view = { id: 'empty', label: 'Empty', filter: { combinator: 'and', rules: [] } };
+  for (const mode of ['quick', 'facet', 'panel']) {
+    const s = open(model, mode);
+    assert.deepEqual(run(s, { type: 'selectView', view }), { state: s });
+  }
+});
