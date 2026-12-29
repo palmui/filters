@@ -209,6 +209,8 @@ button.palm-ui-data-filters__operator:focus-visible { outline: var(--palm-contro
 .palm-ui-data-filters__editor-body p { margin: 0; }
 .palm-ui-data-filters__options { display: grid; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .palm-ui-data-filters__options label { position: relative; display: flex; align-items: center; gap: var(--palm-space-2); min-block-size: var(--palm-ui-filter-row-height); padding-inline: var(--palm-space-2); border-radius: var(--palm-radius-sm); cursor: pointer; overflow-wrap: anywhere; }
+/* WebKit can drop :focus-visible when arrow keys move between native radios. */
+.palm-ui-data-filters__options:not([data-multiple]) label:focus-within,
 .palm-ui-data-filters__options label:has(input:focus-visible) { outline: var(--palm-control-indicator-width) solid var(--palm-color-focus); outline-offset: -2px; }
 .palm-ui-data-filters__options[data-multiple] label:has(input:checked) { background: var(--palm-color-bg-control); }
 .palm-ui-data-filters__options label:has(input:disabled) { opacity: .55; cursor: default; }
@@ -240,6 +242,9 @@ button.palm-ui-data-filters__operator:focus-visible { outline: var(--palm-contro
 .palm-ui-data-filters__option-dot { flex: none; inline-size: var(--palm-space-2); block-size: var(--palm-space-2); border-radius: var(--palm-radius-full); background: var(--palm-color-text-muted); }
 .palm-ui-data-filters__option-dot[data-toned] { background: var(--palm-tone-fill); }
 .palm-ui-data-filters__option-check { flex: none; margin-inline-start: auto; color: var(--palm-tone-text); }
+@media (forced-colors: active) {
+  .palm-ui-data-filters__option-check { color: CanvasText; }
+}
 .palm-ui-data-filters__visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .palm-ui-dialog.palm-ui-data-filters__sheet[open] { padding: 0; align-items: end; justify-items: stretch; }
 .palm-ui-data-filters__sheet > .palm-ui-dialog__panel { inline-size: 100%; max-inline-size: none; max-block-size: 86dvh; border-radius: var(--palm-radius-card) var(--palm-radius-card) 0 0; }
