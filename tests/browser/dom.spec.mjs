@@ -35,6 +35,88 @@ test('apply transaction supports remove/cancel, nested groups and explicit clear
  await page.getByRole('button',{name:'Clear',exact:true}).click();await popup(page).getByRole('button',{name:'Apply',exact:true}).click();
  expect((await model(page)).rules).toEqual([]);
 });
+
+for(const applyMode of ['instant','apply']){
+  test(`a newer ${applyMode} commit supersedes a pending apply notification`,async({page})=>{
+    await page.evaluate(applyMode=>{
+      const {binding}=window.api;
+      const record=(event,value)=>window.api.commits.push({
+        event,fields:value.rules.map(rule=>rule.field),
+        applied:binding.getSnapshot().applied.rules.map(rule=>rule.field),
+      });
+      window.api.commits=[];
+      window.api.nestClear=false;
+      binding.update({applyMode,onChange:value=>{
+        record('change',value);
+        if(!window.api.nestClear)return;
+        window.api.nestClear=false;
+        document.querySelector('#host button[aria-label="Clear"]').click();
+        if(applyMode==='apply')document.querySelector('.palm-ui-data-filters__popup button[aria-label="Apply"]').click();
+      },onApply:value=>record('apply',value)});
+    },applyMode);
+    const before=await model(page);
+    const initial=before.rules.map(rule=>rule.field),edited=[...initial,'title'];
+    const events=()=>page.evaluate(()=>window.api.commits);
+    const pair=fields=>['change','apply'].map(event=>({event,fields,applied:fields}));
+    const commit=async()=>{
+      await choose(page,'Title');
+      await popup(page).getByRole('textbox',{name:'Value'}).fill('alpha');
+      await popup(page).getByRole('button',{name:applyMode==='apply'?'Apply':'Done',exact:true}).click();
+    };
+    await commit();
+    expect(await events()).toEqual(pair(edited));
+    await page.getByRole('button',{name:'Clear',exact:true}).click();
+    if(applyMode==='apply')await popup(page).getByRole('button',{name:'Apply',exact:true}).click();
+    expect(await events()).toEqual([...pair(edited),...pair([])]);
+    await page.evaluate(value=>{
+      window.api.binding.setValue(value);
+      window.api.nestClear=true;
+    },before);
+    expect(await events()).toHaveLength(4);
+    await commit();
+    expect(await events()).toEqual([...pair(edited),...pair([]),pair(edited)[0],...pair([])]);
+    expect((await model(page)).rules).toEqual([]);
+    await expect(popup(page)).toHaveCount(0);
+  });
+}
+
+for(const {applyMode,width,notification} of [
+  {applyMode:'instant',width:920,notification:'change'},
+  {applyMode:'apply',width:920,notification:'apply'},
+  {applyMode:'instant',width:390,notification:'apply'},
+  {applyMode:'apply',width:390,notification:'change'},
+]){
+  test(`a ${width<600?'sheet':'popup'} ${applyMode} commit preserves focus moved by on${notification}`,async({page})=>{
+    await page.setViewportSize({width,height:780});
+    await page.evaluate(({applyMode,notification})=>{
+      const results=document.createElement('button');
+      results.textContent='Results';
+      document.body.append(results);
+      window.api.focusCommits=[];
+      const record=(event,value)=>{
+        if(event===notification)results.focus();
+        window.api.focusCommits.push({event,value,focused:document.activeElement===results});
+      };
+      window.api.binding.update({applyMode,responsive:true,onChange:value=>record('change',value),onApply:value=>record('apply',value)});
+    },{applyMode,notification});
+    await page.getByRole('button',{name:'Add',exact:true}).click();
+    const editor=page.getByRole('dialog',{name:'Choose field'});
+    await editor.getByRole('button',{name:'Title',exact:true}).click();
+    const ruleEditor=page.getByRole('dialog',{name:'Title'});
+    await expect(ruleEditor).toHaveClass(width<600?/__sheet\b/:/__popup\b/);
+    await ruleEditor.getByRole('textbox',{name:'Value'}).fill('alpha');
+    await ruleEditor.getByRole('button',{name:applyMode==='apply'?'Apply':'Done',exact:true}).click();
+    const after=await model(page);
+    expect(after.rules[1].value).toBe('alpha');
+    expect(await page.evaluate(()=>window.api.focusCommits)).toEqual([
+      {event:'change',value:after,focused:notification==='change'},
+      {event:'apply',value:after,focused:true},
+    ]);
+    await expect(ruleEditor).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'Results',exact:true})).toBeFocused();
+  });
+}
+
 test('date range stays incomplete until second selection and operator changes replace the editor',async({page})=>{
  await choose(page,'Date');const days=popup(page).locator('.sdp-calendar__day:not([disabled]):not([aria-disabled="true"])');
  await expect(days.first()).toBeVisible();
@@ -239,4 +321,117 @@ for (const mode of ['open','closed']) {
   },mode);
   expect(result).toEqual({opened:true,inside:true,editorInside:true,applied:true,siblingClosed:true,documentClosed:true,focusClosed:true});
  });
+}
+
+test('Clear retires the group target while its field chooser is open',async({page})=>{
+  const initial=await page.evaluate(()=>{
+    const {binding,initial}=window.api;
+    const value={combinator:'and',rules:[{kind:'group',id:'g',combinator:'and',rules:initial.rules}]};
+    binding.update({applyMode:'apply',value});
+    return value;
+  });
+  await page.locator('.palm-ui-data-filters__chip-edit').click();
+  await popup(page).locator('[data-nested]').getByRole('button',{name:'Add',exact:true}).click();
+  await expect(popup(page).getByRole('heading',{name:'Choose field'})).toBeVisible();
+  expect(await page.evaluate(()=>window.api.binding.getSnapshot().targetGroup)).toBe('g');
+  await page.locator('button.palm-ui-data-filters__reset').click();
+  await expect(popup(page).getByRole('heading',{name:'Advanced'})).toBeVisible();
+  await expect(popup(page).locator('[data-nested]')).toHaveCount(0);
+  expect(await model(page)).toEqual(initial);
+  expect(await page.evaluate(()=>window.api.events)).toEqual([]);
+  await popup(page).getByRole('button',{name:'Add',exact:true}).click();
+  await popup(page).getByRole('button',{name:'Title',exact:true}).click();
+  await popup(page).getByRole('textbox',{name:'Value'}).fill('new rule');
+  await popup(page).getByRole('button',{name:'Done',exact:true}).click();
+  await popup(page).getByRole('button',{name:'Apply',exact:true}).click();
+  const applied=await model(page);
+  expect(applied.rules).toHaveLength(1);
+  expect(applied.rules[0]).toMatchObject({kind:'rule',field:'title',value:'new rule'});
+  expect(await page.evaluate(()=>window.api.events)).toEqual([applied]);
+});
+
+for(const refresh of ['tone','responsive sheet']){
+  test('custom editor teardown cannot overwrite input during a '+refresh+' refresh',async({page})=>{
+    await page.setViewportSize({width:1100,height:800});
+    await page.evaluate(()=>{
+      const {binding}=window.api;
+      window.api.editors=[];window.api.releases=[];
+      binding.update({responsive:true,renderValue(host,ctx){
+        const index=window.api.editors.push(ctx)-1;
+        const input=document.createElement('input');
+        input.setAttribute('aria-label','Custom');
+        input.value=ctx.getValue()??'';
+        input.oninput=()=>ctx.setValue(input.value);
+        host.append(input);
+        return ()=>{
+          window.api.releases.push([index,ctx.signal.aborted]);
+          if(index===0)ctx.setValue('obsolete');
+        };
+      }});
+    });
+    await choose(page,'Title');
+    await popup(page).getByRole('textbox',{name:'Custom'}).fill('intended');
+    const before=await page.evaluate(()=>window.api.binding.getSnapshot().revision);
+    const surface=refresh==='tone'?popup(page):page.getByRole('dialog',{name:'Title'});
+    if(refresh==='tone')await page.evaluate(()=>window.api.binding.update({tone:'neutral'}));
+    else await page.setViewportSize({width:390,height:800});
+    const editor=surface.getByRole('textbox',{name:'Custom'});
+    await expect(editor).toHaveValue('intended');
+    expect(await page.evaluate(()=>({
+      revision:window.api.binding.getSnapshot().revision, releases:window.api.releases,
+      current:window.api.editors[1].getValue(),
+    }))).toEqual({revision:before,releases:[[0,true]],current:'intended'});
+    await page.evaluate(()=>window.api.editors[0].setValue('delayed obsolete'));
+    await expect(editor).toHaveValue('intended');
+    await editor.fill('current');
+    await surface.getByRole('button',{name:'Done',exact:true}).click();
+    const applied=await model(page);
+    expect(applied.rules[1].value).toBe('current');
+    expect(await page.evaluate(()=>({releases:window.api.releases,applied:window.api.events}))).toEqual({
+      releases:[[0,true],[1,true]],applied:[applied],
+    });
+  });
+}
+
+function savedView(id,label,value){
+  return {id,label,filter:{combinator:'and',rules:[{kind:'rule',id:'title',field:'title',operator:'eq',value}]}};
+}
+async function configureView(page,view){
+  await page.evaluate(view=>{
+    window.api.selectedViews=[];window.api.proposals=[];
+    window.api.binding.update({views:[view],onChange:next=>window.api.proposals.push(next),onSelectView:selected=>window.api.selectedViews.push(selected)});
+  },view);
+  await page.locator('.palm-ui-data-filters__views').click();
+}
+const viewEvents=page=>page.evaluate(()=>({views:window.api.selectedViews,changes:window.api.proposals,applies:window.api.events}));
+
+test('ordinary saved-view activation emits the view and filter contracts exactly once',async({page})=>{
+  const view=savedView('title-view','Titles in review','Review');
+  await configureView(page,view);
+  await popup(page).getByRole('button',{name:view.label,exact:true}).click();
+  expect(await model(page)).toEqual(view.filter);
+  expect(await viewEvents(page)).toEqual({views:[view],changes:[view.filter],applies:[view.filter]});
+});
+
+for(const replacement of ['different ID','same ID','during capture']){
+  test('open saved views use current data after replacement with '+replacement,async({page})=>{
+    const old=savedView('before','Old view','Old');
+    const current=savedView(replacement==='different ID'?'after':'before','Current view','Current');
+    await configureView(page,old);
+    const retired=popup(page).getByRole('button',{name:old.label,exact:true});
+    await expect(retired).toBeVisible();
+    if(replacement==='during capture'){
+      await retired.evaluate((button,current)=>{
+        button.closest('.palm-ui-data-filters__popup').addEventListener('click',()=>{
+          window.api.binding.update({views:[current]});
+        },{once:true,capture:true});
+      },current);
+      await retired.click();
+    }else await page.evaluate(current=>window.api.binding.update({views:[current]}),current);
+    await expect(retired).toHaveCount(0);
+    expect(await viewEvents(page)).toEqual({views:[],changes:[],applies:[]});
+    await popup(page).getByRole('button',{name:current.label,exact:true}).click();
+    expect(await model(page)).toEqual(current.filter);
+    expect(await viewEvents(page)).toEqual({views:[current],changes:[current.filter],applies:[current.filter]});
+  });
 }

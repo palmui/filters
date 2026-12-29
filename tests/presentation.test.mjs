@@ -11,6 +11,19 @@ test('presentation uses UTC for date keys, preserves typed option labels and cou
  assert.equal(filterRuleCount(root),2);assert.deepEqual([...filterFieldIds(root)].sort(),['date','status']);
  assert.equal(filterLocale('bad_locale'),'ru-RU');
 });
+test('date descriptions distinguish the Gregorian era boundary without changing filter keys',()=>{
+ const fields=new Map([['date',{id:'date',label:'Date',type:'date'}]]);
+ const rule=value=>Object.freeze({kind:'rule',id:'a',field:'date',operator:'eq',value});
+ const yearZero=rule('0000-01-03'),yearOne=rule('0001-01-03'),modern=rule('2026-07-14');
+ for(const locale of ['en-US','ru-RU','sv-SE','th-TH']){
+   const presentation=createFilterPresentation({fields,locale});
+   assert.notEqual(presentation.describe(yearZero),presentation.describe(yearOne),locale);
+   assert.deepEqual(presentation.ruleParts(yearZero).values,['0000-01-03']);
+   assert.equal(presentation.ruleParts(modern).values[0],new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeZone:'UTC'}).format(new Date('2026-07-14T12:00:00Z')));
+ }
+ assert.equal(yearZero.value,'0000-01-03');
+ assert.equal(yearOne.value,'0001-01-03');
+});
 test('operator transitions retain compatible values and reset ranges or valueless conditions',()=>{
  const field={id:'n',label:'N',type:'number'},rule={kind:'rule',id:'r',field:'n',operator:'gte',value:1};
  assert.equal(changeFilterRuleOperator(rule,field,'gt').value,1);

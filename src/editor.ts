@@ -200,7 +200,7 @@ export function reduceFilterEditor(state:FilterEditorState,action:FilterEditorAc
       const result=updateDraft(next,draft,config);
       if(next.mode==='facet'&&config.applyMode!=='apply')return {...result,state:close(result.state)};
       if(next.mode==='facet')return {...result,state:patch(result.state,{step:'review',editing:null,targetGroup:null,createGroup:false,revision:next.revision+1})};
-      if(next.editing)return {...result,state:patch(result.state,{step:'group',editing:null,targetGroup:null,createGroup:false,revision:next.revision+1})};
+      if(next.editing||next.targetGroup!==null)return {...result,state:patch(result.state,{step:'group',editing:null,targetGroup:null,createGroup:false,revision:next.revision+1})};
       return result;
     }
     case 'apply':

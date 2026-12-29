@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {runInNewContext} from 'node:vm';
 import {emptyFilter,parseFilter,serializeFilter,compileFilter,filterOperators,isFilterRuleValid,validFilterDate,localFilterDate,filterDateKey,saveFilterRule,findFilterNode,updateFilterNode,nextFilterId} from '../dist/index.js';
 const fields=[{id:'title',label:'Title',type:'text'},{id:'amount',label:'Amount',type:'number'},{id:'date',label:'Date',type:'date'},{id:'tags',label:'Tags',type:'multi-select',options:[{label:'A',value:'a'},{label:'B',value:'b'}]},{id:'active',label:'Active',type:'boolean'}];
 const rule=(id,field,operator,value)=>({kind:'rule',id,field,operator,value});
@@ -78,6 +79,24 @@ test('numeric and date comparisons distinguish inclusive bounds, wrong types and
  assert.deepEqual(['2024-02-27','2024-02-28','2024-02-29','2024-03-01','2024-03-02','2024-02-30'].map(date=>dateRange({date})),[false,true,true,true,false,false]);
  assert.equal(dateRange({date:new Date(2024,1,29,12)}),true);
  assert.equal(dateRange({date:new Date(NaN)}),false);
+});
+test('all date comparisons accept genuine Dates from a different realm',()=>{
+ const local=new Date(2026,6,14,12),foreign=runInNewContext('new Date(2026, 6, 14, 12)');
+ assert.equal(Date.prototype.getTime.call(foreign),local.getTime());
+ const canonical=filterDateKey(local);
+ assert.equal(filterDateKey(foreign),canonical);
+ const invalid=[
+  new Date(NaN),runInNewContext('new Date(NaN)'),local.getTime(),'2026-07-32',
+  {[Symbol.toStringTag]:'Date',getTime:()=>local.getTime(),getFullYear:()=>2026,getMonth:()=>6,getDate:()=>14},
+ ];
+ for(const [operator,value] of [
+  ['eq',canonical],['neq','2026-07-13'],['gt','2026-07-13'],['gte',canonical],
+  ['lt','2026-07-15'],['lte',canonical],['between',['2026-07-13','2026-07-15']],
+ ]){
+  const matches=compile(expression(rule('r','date',operator,value)));
+  assert.deepEqual([local,foreign,canonical].map(date=>matches({date})),[true,true,true],operator);
+  assert.deepEqual(invalid.map(date=>matches({date})),invalid.map(()=>false),operator);
+ }
 });
 test('text and multi-select operators are case-aware or type-strict as appropriate',()=>{
  const texts=['Alpha','alphabet','BETA ALPHA','beta','',null,42];

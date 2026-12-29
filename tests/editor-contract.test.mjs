@@ -99,6 +99,34 @@ test('multi-select edits copy caller values and wait for explicit rule confirmat
   assert.deepEqual(committed.publish.rules[1].value, [1, 2]);
 });
 
+test('clearing a group-targeted field chooser retires the target before a rule exists', () => {
+  const model = { combinator: 'and', rules: [{ kind: 'group', id: 'g', combinator: 'or', rules: [status] }] };
+  const opts = { fields, applyMode: 'apply' };
+  const panel = open(model, 'panel', opts);
+  const chooser = act(panel, { type: 'startField', groupId: 'g' }, opts);
+  assert.equal(chooser.editing, null);
+  assert.equal(chooser.targetGroup, 'g');
+  const cleared = run(chooser, { type: 'clear' }, opts);
+  assert.equal(cleared.publish, undefined);
+  assert.deepEqual(cleared.state.draft, emptyFilter());
+  assert.equal(cleared.state.applied, model);
+  assert.equal(cleared.state.step, 'group');
+  assert.equal(cleared.state.targetGroup, null);
+  assert.ok(cleared.state.revision > chooser.revision);
+  assert.equal(act(cleared.state, { type: 'close' }, opts).draft, model);
+  const rootChooser = act(cleared.state, { type: 'startField' }, opts);
+  const rule = act(rootChooser, { type: 'chooseField', fieldId: 'amount' }, opts);
+  const committed = run(value(rule, 5, opts).state, { type: 'commitRule' }, opts);
+  assert.equal(committed.publish, undefined);
+  const applied = run(committed.state, { type: 'apply' }, opts).publish;
+  assert.equal(applied.rules.length, 1);
+  assert.equal(applied.rules[0].kind, 'rule');
+  assert.equal(applied.rules[0].field, 'amount');
+  assert.equal(applied.rules[0].value, 5);
+  const ordinary = act(panel, { type: 'startField' }, opts);
+  assert.equal(act(ordinary, { type: 'clear' }, opts).step, 'field');
+});
+
 test('removing a target group invalidates a pending editor rather than resurrecting the group', () => {
   const model = { combinator: 'and', rules: [{ kind: 'group', id: 'g', combinator: 'or', rules: [status] }] };
   const opts = { fields, applyMode: 'apply' };

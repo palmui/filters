@@ -169,7 +169,15 @@ function matchesRule(rule: FilterRule, type: FilterField['type'], actual: unknow
     return expected.some(item => values.has(item))
   }
   if (type === 'date') {
-    if (actual instanceof Date && Number.isFinite(actual.getTime())) actual = filterDateKey(actual)
+    if (typeof actual === 'object' && actual !== null) {
+      try {
+        const time = Date.prototype.getTime.call(actual)
+        if (!Number.isFinite(time)) return false
+        actual = filterDateKey(new Date(time))
+      } catch {
+        return false
+      }
+    }
     if (typeof actual !== 'string' || !validFilterDate(actual)) return false
   }
   if ((type === 'number' || type === 'currency') && (typeof actual !== 'number' || !Number.isFinite(actual))) return false

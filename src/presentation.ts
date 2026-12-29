@@ -49,6 +49,8 @@ export function createFilterPresentation(options: FilterPresentationOptions) {
     if(typeof value==='boolean')return value?labels.yes:labels.no;
     if(field?.type==='date'&&typeof value==='string'&&validFilterDate(value)){
       const [year,month,day]=value.split('-').map(Number) as [number,number,number];
+      // Medium localized dates can omit the era and display years 0 and 1 alike.
+      if(year===0)return value;
       const date=new Date(0);date.setUTCFullYear(year,month-1,day);date.setUTCHours(12,0,0,0);
       return dates.format(date);
     }

@@ -133,6 +133,7 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
   const scope=createCleanupScope();
   let options={...initial},fields=indexFields(options.fields),model=validateModel(options.value??emptyFilter(),options.fields);
   let state=createFilterEditorState(model),disposed=false,rendering=false,renderAgain=false;
+  let publicationRevision=0;
   const store=createStore<FilterEditorState>(state);
   let labels={...defaultFilterLabels,...options.labels},operators={...defaultFilterOperatorLabels,...options.operatorLabels};
   let locale=filterLocale(options.locale),presentation=createFilterPresentation({fields,locale,labels,operatorLabels:operators});
@@ -177,6 +178,8 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
   const partials:{revision:number;values:(string|number|null)[]}={revision:-1,values:[]};
   const activeElement=()=> (root.getRootNode() as Document|ShadowRoot).activeElement;
   function recoverFocus(){
+    const active=doc.activeElement;
+    if(active&&active!==doc.body&&active!==doc.documentElement)return;
     const candidate=opener?.isConnected&&!opener.matches(':disabled')?opener:[...root.querySelectorAll<HTMLButtonElement>('[data-filter-anchor]')].find(node=>node.dataset.filterAnchor===openerKey&&!node.disabled)??trigger;
     if(candidate?.isConnected&&!candidate.matches(':disabled'))candidate.focus({preventScroll:true});
   }
@@ -379,7 +382,9 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
   function renderViews(record:Surface){
     const list=el('div',prefix+'field-list');
     for(const selected of [null,...(options.views??[])]){
-      const node=plainButton('',selected?.label??labels.all,()=>dispatch({type:'selectView',view:selected},true));
+      const node=plainButton('',selected?.label??labels.all,()=>{
+        if(surface===record&&record.body.contains(node))dispatch({type:'selectView',view:selected},true);
+      });
       node.textContent=selected?.label??labels.all;
       if(equalFilterExpressions(selected?.filter??emptyFilter(),state.applied))node.append(glyph('check'));
       list.append(node);
@@ -489,7 +494,8 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
       if(options.renderValue){
         const controller=new AbortController();record.stepScope.add(()=>controller.abort());
         const cleanup=options.renderValue(values,{field,operator:rule.operator,document:doc,signal:controller.signal,getValue:()=>state.revision===revision?state.editing?.value??null:null,setValue:value=>{if(!controller.signal.aborted)updateRuleValue(revision,value);}});
-        if(cleanup)record.stepScope.add(cleanup);
+        // The scope releases in reverse order. Retire the context before calling its cleanup.
+        if(cleanup)record.stepScope.add(()=>{controller.abort();cleanup();});
       }else if(field.type==='boolean'||(field.type==='select'||field.type==='multi-select')&&!field.loadOptions&&!field.searchOptions){
         localChoices(record,field,revision,values);
       }else if(field.type==='select'||field.type==='multi-select'){
@@ -617,13 +623,17 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
       proposed=validateModel(proposed,options.fields);
       if(!options.controlled)model=proposed;
     }
+    const publication=proposed===undefined?undefined:++publicationRevision;
     state=result.state;
     if(proposed!==undefined){state=Object.freeze({...state,applied:proposed,draft:equalFilterExpressions(result.state.draft,proposed)?proposed:result.state.draft});}
     render();
     if(disposed)return;
     try{
       store.setSnapshot(state);
-      if(proposed!==undefined&&!disposed){options.onChange?.(proposed);if(!disposed)options.onApply?.(proposed);}
+      if(proposed!==undefined&&!disposed&&publication===publicationRevision){
+        options.onChange?.(proposed);
+        if(!disposed&&publication===publicationRevision)options.onApply?.(proposed);
+      }
       if(result.selectedView!==undefined&&!disposed)options.onSelectView?.(result.selectedView);
     }finally{
       if(!disposed&&proposed!==undefined&&options.controlled&&!equalFilterExpressions(model,proposed)&&state.applied===proposed)dispatch({type:'externalModel',model},true);
@@ -639,13 +649,15 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
     const nextModel=Object.hasOwn(next,'value')||merged.fields!==previous.fields?validateModel(Object.hasOwn(next,'value')?next.value??emptyFilter():model,merged.fields):model;
     const schemaChanged=nextFields!==fields,modeChanged=merged.variant!==previous.variant||merged.applyMode!==previous.applyMode||merged.responsive!==previous.responsive;
     const presentationChanged=schemaChanged||merged.labels!==previous.labels||merged.operatorLabels!==previous.operatorLabels||merged.locale!==previous.locale||merged.renderFieldIcon!==previous.renderFieldIcon||merged.size!==previous.size||merged.tone!==previous.tone||merged.renderValue!==previous.renderValue;
-    const toolbarChanged=presentationChanged||modeChanged||merged.maxChips!==previous.maxChips||merged.views!==previous.views||merged.disabled!==previous.disabled||merged.allowOr!==previous.allowOr;
+    const viewsChanged=merged.views!==previous.views;
+    const viewsRemoved=viewsChanged&&state.mode==='views'&&!merged.views?.length;
+    const toolbarChanged=presentationChanged||modeChanged||merged.maxChips!==previous.maxChips||viewsChanged||merged.disabled!==previous.disabled||merged.allowOr!==previous.allowOr;
     options=merged;fields=nextFields;model=nextModel;
     if(presentationChanged){locale=filterLocale(options.locale);labels={...defaultFilterLabels,...options.labels};operators={...defaultFilterOperatorLabels,...options.operatorLabels};presentation=createFilterPresentation({fields,locale,labels,operatorLabels:operators});}
     if(toolbarChanged)toolbarDirty=true;
-    if(state.open&&(modeChanged||schemaChanged||options.disabled||merged.renderValue!==previous.renderValue||merged.allowGroups!==previous.allowGroups||merged.allowOr!==previous.allowOr))dispatch({type:'close'},true);
+    if(state.open&&(modeChanged||schemaChanged||options.disabled||merged.renderValue!==previous.renderValue||merged.allowGroups!==previous.allowGroups||merged.allowOr!==previous.allowOr||viewsRemoved))dispatch({type:'close'},true);
     if(Object.hasOwn(next,'value')||schemaChanged)dispatch({type:'externalModel',model},true);
-    if(presentationChanged&&surface)surface.rendered=undefined;
+    if(surface&&(presentationChanged||viewsChanged&&state.mode==='views'))surface.rendered=undefined;
     render();
   }
   try{
