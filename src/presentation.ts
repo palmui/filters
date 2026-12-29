@@ -43,7 +43,7 @@ export function createFilterPresentation(options: FilterPresentationOptions) {
   const labels={...defaultFilterLabels,...options.labels};
   const operators={...defaultFilterOperatorLabels,...options.operatorLabels};
   const numbers=new Intl.NumberFormat(locale);
-  const dates=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeZone:'UTC'});
+  const dates=new Intl.DateTimeFormat(locale,{dateStyle:'medium',calendar:'gregory',timeZone:'UTC'});
   const currencies=new Map<string,Intl.NumberFormat>();
   function formatValue(field:FilterField|undefined,value:FilterScalar):string{
     if(typeof value==='boolean')return value?labels.yes:labels.no;

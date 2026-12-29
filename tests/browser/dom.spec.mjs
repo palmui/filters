@@ -216,6 +216,41 @@ test('incomplete drafts are scoped to one numeric editor',async({page})=>{
   expect(await publications(page)).toEqual({changes:[],applies:[]});
 });
 
+for(const locale of ['th-TH','th-TH-u-ca-gregory']){
+  test(`date chips keep the editor's Gregorian year after switching to ${locale}`,async({page})=>{
+    await page.clock.setFixedTime(new Date('2026-12-14T12:00:00Z'));
+    await page.evaluate(()=>{
+      window.api.proposals=[];
+      window.api.binding.update({applyMode:'apply',onChange:value=>window.api.proposals.push(value)});
+    });
+    await choose(page,'Date');
+    const apply=popup(page).getByRole('button',{name:'Apply',exact:true});
+    await popup(page).getByRole('button',{name:'Saturday, December 12, 2026'}).click();
+    await expect(apply).toBeDisabled();
+    await popup(page).getByRole('button',{name:'Friday, December 18, 2026'}).click();
+    await page.evaluate(locale=>window.api.binding.update({locale}),locale);
+    const checkRange=async()=>{
+      await expect(popup(page).getByRole('grid',{name:/ธันวาคม.*2026/})).toBeVisible();
+      for(const day of [12,18]){
+        const cell=popup(page).getByRole('gridcell',{selected:true}).filter({hasText:new RegExp('^'+day+'$')});
+        await expect(cell.getByRole('button')).toHaveAccessibleName(new RegExp(day+'.*ธันวาคม.*2026'));
+      }
+    };
+    await checkRange();
+    expect(await publications(page)).toEqual({changes:[],applies:[]});
+    await apply.click();
+    const applied=await model(page);
+    expect(applied.rules[1]).toMatchObject({field:'date',operator:'between',value:['2026-12-12','2026-12-18']});
+    const chip=page.getByRole('button',{name:/^Edit Date/});
+    const range=/12.*ธ.*2026.*18.*ธ.*2026/;
+    await expect(chip).toHaveText(range);
+    await expect(chip).toHaveAccessibleName(range);
+    await chip.click();
+    await checkRange();
+    expect(await publications(page)).toEqual({changes:[applied],applies:[applied]});
+  });
+}
+
 test('standalone FilterCalendar respects a capture-canceled single-date choice',async({page})=>{
   await page.evaluate(async()=>{
     const {mountFilterCalendar}=await import('/dist/calendar.js');

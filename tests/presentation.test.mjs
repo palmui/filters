@@ -19,7 +19,8 @@ test('date descriptions distinguish the Gregorian era boundary without changing 
    const presentation=createFilterPresentation({fields,locale});
    assert.notEqual(presentation.describe(yearZero),presentation.describe(yearOne),locale);
    assert.deepEqual(presentation.ruleParts(yearZero).values,['0000-01-03']);
-   assert.equal(presentation.ruleParts(modern).values[0],new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeZone:'UTC'}).format(new Date('2026-07-14T12:00:00Z')));
+   const displayLocale=locale==='th-TH'?'th-TH-u-ca-gregory':locale;
+   assert.equal(presentation.ruleParts(modern).values[0],new Intl.DateTimeFormat(displayLocale,{dateStyle:'medium',timeZone:'UTC'}).format(new Date('2026-07-14T12:00:00Z')));
  }
  assert.equal(yearZero.value,'0000-01-03');
  assert.equal(yearOne.value,'0001-01-03');
