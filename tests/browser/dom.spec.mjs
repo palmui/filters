@@ -50,6 +50,69 @@ test('date range stays incomplete until second selection and operator changes re
  await popup(page).getByRole('spinbutton',{name:'To'}).fill('20');await expect(popup(page).getByRole('button',{name:'Done',exact:true})).toBeEnabled();
  await popup(page).getByRole('button',{name:'Done',exact:true}).click();expect((await model(page)).rules[2].value).toEqual([10,20]);
 });
+
+test('standalone FilterCalendar respects a capture-canceled single-date choice',async({page})=>{
+  await page.evaluate(async()=>{
+    const {mountFilterCalendar}=await import('/dist/calendar.js');
+    const host=document.createElement('section');
+    host.id='standalone-calendar';
+    document.body.append(host);
+    const changes=[];
+    const calendar=mountFilterCalendar(host,{locale:'en-US',value:'2026-07-14',onChange:value=>changes.push(value)});
+    const clicks=[];
+    host.addEventListener('click',event=>event.preventDefault(),{once:true,capture:true});
+    host.addEventListener('click',event=>clicks.push({trusted:event.isTrusted,canceled:event.defaultPrevented}));
+    window.api.readCalendar=()=>({value:calendar.getValue(),changes,clicks});
+  });
+  const day=page.locator('#standalone-calendar .sdp-calendar__day:not(.is-outside)').filter({hasText:/^16$/});
+  const read=()=>page.evaluate(()=>window.api.readCalendar());
+  await day.click();
+  expect(await read()).toEqual({
+    value:'2026-07-14',changes:[],clicks:[{trusted:true,canceled:true}],
+  });
+  await day.click();
+  expect(await read()).toEqual({
+    value:'2026-07-16',changes:['2026-07-16'],
+    clicks:[{trusted:true,canceled:true},{trusted:true,canceled:false}],
+  });
+});
+
+for (const endpoint of ['start','end']) {
+  test(`canceling the date range ${endpoint} keeps the Filters editor incomplete`,async({page})=>{
+    await page.clock.setFixedTime(new Date('2026-07-14T12:00:00Z'));
+    await page.evaluate(()=>{
+      window.api.proposals=[];
+      window.api.binding.update({onChange:value=>window.api.proposals.push(value)});
+    });
+    const initial=await model(page);
+    await choose(page,'Date');
+    const day=value=>popup(page).locator('.sdp-calendar__day:not(.is-outside)').filter({hasText:new RegExp(`^${value}$`)});
+    const done=popup(page).getByRole('button',{name:'Done',exact:true});
+    if(endpoint==='end') await day(14).click();
+    const canceledDay=day(endpoint==='start'?14:16);
+    await canceledDay.evaluate(button=>{
+      const popup=button.closest('.palm-ui-data-filters__popup');
+      popup.addEventListener('click',event=>event.preventDefault(),{once:true,capture:true});
+      popup.addEventListener('click',event=>{
+        window.api.canceledDayClick={trusted:event.isTrusted,canceled:event.defaultPrevented};
+      },{once:true});
+    });
+    await canceledDay.click();
+    expect(await page.evaluate(()=>window.api.canceledDayClick)).toEqual({trusted:true,canceled:true});
+    if(endpoint==='start') await day(16).click();
+    await expect(done).toBeDisabled();
+    expect(await model(page)).toEqual(initial);
+    const logs=()=>page.evaluate(()=>({changes:window.api.proposals,applies:window.api.events}));
+    expect(await logs()).toEqual({changes:[],applies:[]});
+    await canceledDay.click();
+    await expect(done).toBeEnabled();
+    await done.click();
+    const applied=await model(page);
+    expect(applied.rules[1]).toMatchObject({field:'date',operator:'between',value:['2026-07-14','2026-07-16']});
+    expect(await logs()).toEqual({changes:[applied],applies:[applied]});
+  });
+}
+
 test('remote select aborts on editor replacement and stale results do not alter model',async({page})=>{
  await choose(page,'Remote');
  await popup(page).getByRole('combobox').first().click();await expect.poll(()=>page.evaluate(()=>window.api.requests.length)).toBe(1);
