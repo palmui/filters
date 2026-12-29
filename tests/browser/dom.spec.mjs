@@ -372,7 +372,7 @@ for(const refresh of ['tone','responsive sheet']){
     await choose(page,'Title');
     await popup(page).getByRole('textbox',{name:'Custom'}).fill('intended');
     const before=await page.evaluate(()=>window.api.binding.getSnapshot().revision);
-    const surface=refresh==='tone'?popup(page):page.getByRole('dialog',{name:'Title'});
+    const surface=refresh==='tone'?popup(page):page.locator('dialog').and(page.getByRole('dialog',{name:'Title'}));
     if(refresh==='tone')await page.evaluate(()=>window.api.binding.update({tone:'neutral'}));
     else await page.setViewportSize({width:390,height:800});
     const editor=surface.getByRole('textbox',{name:'Custom'});
