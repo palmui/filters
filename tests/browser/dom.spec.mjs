@@ -133,6 +133,89 @@ test('date range stays incomplete until second selection and operator changes re
  await popup(page).getByRole('button',{name:'Done',exact:true}).click();expect((await model(page)).rules[2].value).toEqual([10,20]);
 });
 
+async function stagedRange(page,field){
+  await page.evaluate(()=>{
+    window.api.proposals=[];
+    window.api.binding.update({applyMode:'apply',onChange:value=>window.api.proposals.push(value)});
+  });
+  await choose(page,field);
+  await popup(page).getByRole('button',{name:/Operator:/}).click();
+  await page.getByRole('menuitemradio',{name:'Between',exact:true}).click();
+  return {
+    lower:page.getByRole('spinbutton',{name:'From'}),
+    upper:page.getByRole('spinbutton',{name:'To'}),
+    apply:page.getByRole('button',{name:'Apply',exact:true}),
+  };
+}
+const publications=page=>page.evaluate(()=>({changes:window.api.proposals,applies:window.api.events}));
+
+for(const field of ['Amount','Budget']){
+  for(const change of ['tone','locale']){
+    test(`${field} keeps an incomplete range through a ${change} update`,async({page})=>{
+      const {lower,upper,apply}=await stagedRange(page,field);
+      await lower.fill('10');await upper.fill('20');
+      await expect(apply).toBeEnabled();
+      const edited=change==='tone'?lower:upper;
+      await edited.fill('-');
+      await expect(apply).toBeDisabled();
+      const inputs=await page.evaluate(change=>{
+        let count=0;
+        const record=()=>count++;
+        document.addEventListener('input',record,true);
+        window.api.binding.update(change==='tone'?{tone:'green'}:{locale:'de-DE'});
+        document.removeEventListener('input',record,true);
+        return count;
+      },change);
+      expect(inputs).toBe(0);
+      await expect(edited).toHaveValue('-');
+      await expect(apply).toBeDisabled();
+      await edited.press('Enter');
+      expect(await publications(page)).toEqual({changes:[],applies:[]});
+      await edited.fill(change==='tone'?'5':'25');
+      await expect(apply).toBeEnabled();
+      await apply.click();
+      const applied=await model(page);
+      expect(applied.rules[1]).toMatchObject({field:field.toLowerCase(),operator:'between',value:change==='tone'?[5,20]:[10,25]});
+      expect(await publications(page)).toEqual({changes:[applied],applies:[applied]});
+    });
+  }
+}
+
+test('a valid partial currency range reformats and waits for the localized second endpoint',async({page})=>{
+  const {lower,upper,apply}=await stagedRange(page,'Budget');
+  await lower.fill('12.5');
+  await expect(apply).toBeDisabled();
+  await page.evaluate(()=>window.api.binding.update({locale:'de-DE'}));
+  await expect(lower).toHaveValue('12,50');
+  await expect(upper).toHaveValue('');
+  await expect(apply).toBeDisabled();
+  expect(await publications(page)).toEqual({changes:[],applies:[]});
+  await upper.fill('20,25');
+  await apply.click();
+  const applied=await model(page);
+  expect(applied.rules[1].value).toEqual([12.5,20.25]);
+  expect(await publications(page)).toEqual({changes:[applied],applies:[applied]});
+});
+
+test('incomplete drafts are scoped to one numeric editor',async({page})=>{
+  const {lower,upper,apply}=await stagedRange(page,'Amount');
+  await upper.fill('20');await lower.fill('1e-');
+  await page.evaluate(()=>window.api.binding.update({size:'md'}));
+  await expect(lower).toHaveValue('1e-');
+  await expect(apply).toBeDisabled();
+  await popup(page).getByRole('button',{name:/Operator:/}).click();
+  await page.getByRole('menuitemradio',{name:'Equals',exact:true}).click();
+  const scalar=popup(page).getByRole('spinbutton',{name:'Value'});
+  await expect(scalar).toHaveValue('');
+  await scalar.fill('-');
+  await page.evaluate(()=>window.api.binding.update({fields:[...window.api.fields]}));
+  await expect(popup(page)).toHaveCount(0);
+  await choose(page,'Amount');
+  await expect(scalar).toHaveValue('');
+  await expect(apply).toBeDisabled();
+  expect(await publications(page)).toEqual({changes:[],applies:[]});
+});
+
 test('standalone FilterCalendar respects a capture-canceled single-date choice',async({page})=>{
   await page.evaluate(async()=>{
     const {mountFilterCalendar}=await import('/dist/calendar.js');

@@ -176,6 +176,7 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
   let lastToolbarModel:FilterExpression|undefined,toolbarDirty=true;
   let previousStatus:string|undefined,previousLoading:boolean|undefined;
   const partials:{revision:number;values:(string|number|null)[]}={revision:-1,values:[]};
+  const incompleteNumbers:(string|undefined)[]=[];
   const activeElement=()=> (root.getRootNode() as Document|ShadowRoot).activeElement;
   function recoverFocus(){
     const active=doc.activeElement;
@@ -457,10 +458,20 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
       if(surface!==record||state.revision!==revision)return;
       describeRange();refreshValidation(record);
     };
+    function track(index:number,source:ReadableStore<{draft:string;valid:boolean}>){
+      validity.push(()=>source.getSnapshot().valid);
+      record.stepScope.add(source.subscribe(refresh));
+      // Read before Forms is disposed. Only an unchanged editor may resume a draft.
+      record.stepScope.add(()=>{
+        const {draft,valid}=source.getSnapshot();
+        incompleteNumbers[index]=!disposed&&state.revision===revision&&!valid?draft:undefined;
+      });
+    }
     for(let i=0;i<(range?2:1);i++){
       const label=range?(i?labels.upper:labels.lower):labels.value,group=el('div',prefix+'numeric');
       if(range)group.append(el('span','',label));
       const input=el('input','palm-ui-input'+(size()==='md'?'':' palm-ui-field-size--'+size()));input.type='text';input.inputMode='decimal';input.placeholder='0';input.setAttribute('aria-label',label);input.setAttribute('form',id+'-detached');inputs.push(input);group.append(input);container.append(group);
+      const draft=incompleteNumbers[i];
       if(field.type==='currency'){
         const format=createCurrencyFormat({currency:field.currency,locale});
         const wrapper=el('div','palm-ui-currency-input palm-ui-field-appearance--filled'+(size()==='md'?'':' palm-ui-field-size--'+size()));
@@ -472,13 +483,22 @@ export function mountDataFilters(host:HTMLElement,initial:NativeDataFiltersOptio
         control.append(symbol,input);wrapper.append(control,currencyDescription,hidden);group.append(wrapper);
         symbol.onclick=()=>input.focus({preventScroll:true});
         const binding=mountCurrencyInput({input,hidden,currency:field.currency,locale,value:numberValue(partials.values[i]),onChange:value=>setPart(i,value)});
-        record.stepScope.add(binding.destroy);validity.push(()=>binding.getSnapshot().valid);
-        record.stepScope.add(binding.subscribe(refresh));
+        record.stepScope.add(binding.destroy);
+        // Currency takes raw edits through the input. Restore while detached so
+        // the application observes no extra input event on a presentation change.
+        if(draft!==undefined){
+          input.remove();
+          input.value=draft;
+          input.dispatchEvent(new view!.Event('input'));
+          control.append(input);
+        }
+        track(i,binding);
       }else{
         const controller=createNumberController({value:numberValue(partials.values[i]),onChange:value=>setPart(i,value)});
         record.stepScope.add(controller.destroy);
-        const binding=mountNumberInput(input,controller);record.stepScope.add(binding.destroy);validity.push(()=>controller.getSnapshot().valid);
-        record.stepScope.add(controller.subscribe(refresh));
+        if(draft!==undefined)controller.edit(draft);
+        const binding=mountNumberInput(input,controller);record.stepScope.add(binding.destroy);
+        track(i,controller);
       }
     }
     if(range)container.append(rangeError);
